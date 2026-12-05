@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "agent-loop"
-version = "0.1.26"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "futures",
@@ -1125,9 +1125,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistant"
-version = "0.16.16"
+version = "0.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc0815f9254317bda7bc5bdeec41fe779e47de74cbeb7346ea437a475f0226af"
+checksum = "769aa5365cb754839e63c89a1d9cac3a1c6c869769c5614a32b2332193b8dca9"
 dependencies = [
  "futures-util",
  "opendal",
