@@ -10,8 +10,8 @@ readme = "README.md"
 publish = false
 
 [dependencies]
-rig-agent = "0.46.0"
-rig-core = "0.46.0"
+rig-agent = "0.47.2"
+rig-core = "0.47.2"
 futures = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -21,8 +21,8 @@ persistant = { version = "0.28.5", optional = true }
 base64 = "0.23.1"
 
 [dev-dependencies]
-rig-agent = { version = "0.46.0", features = ["test-utils"] }
-rig-core = { version = "0.46.0", features = ["test-utils"] }
+rig-agent = { version = "0.47.2", features = ["test-utils"] }
+rig-core = { version = "0.47.2", features = ["test-utils"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 
 [features]

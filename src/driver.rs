@@ -339,7 +339,9 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
             .pending(&self.session)
             .map_err(|e| rerr("inbox", &e))?;
         let known: std::collections::HashSet<u64> = run
-            .entries_of(INJECT_KIND)
+            .entries()
+            .iter()
+            .filter(|a| a.kind == INJECT_KIND)
             .filter_map(|a| a.value["id"].as_u64())
             .collect();
         let mut ids = Vec::new();
@@ -428,15 +430,16 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                     let prepared = prepare_request(
                         &self.spec,
                         &caps,
+                        prompt,
                         &history,
                         self.tools.definitions(),
                         run.output_tool_name(),
                         patch.as_ref(),
                     )
                     .map_err(|e| rerr("prepare", &e))?;
-                    run.advertise_tools(turn, prepared.tools.clone());
+                    run.advertise_tools(turn, prepared.request.tools.clone());
                     let policy = prepared.policy.clone();
-                    let request = prepared.apply(CompletionRequest::new(prompt));
+                    let request = prepared.request;
                     let mut stream = self
                         .model
                         .stream(request)
@@ -550,7 +553,11 @@ fn splice_injected(
     history: Vec<Arc<Message>>,
     prompt: Arc<Message>,
 ) -> (Vec<Arc<Message>>, Arc<Message>, Option<RequestPatch>) {
-    let mut asides: Vec<&Aside> = run.entries_of(INJECT_KIND).collect();
+    let mut asides: Vec<&Aside> = run
+        .entries()
+        .iter()
+        .filter(|a| a.kind == INJECT_KIND)
+        .collect();
     if asides.is_empty() {
         return (history, prompt, None);
     }
