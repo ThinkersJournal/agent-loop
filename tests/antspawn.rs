@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The `spawn session` client against a scripted fake. Replies are written from AntSpawn's `docs/SESSION-PLAN.md`
-//! (at `3c9461b`), not captured from a real run.
+//! and `src/session_cli.rs` (at `c571a8d`), not captured from a real run.
 
 use std::collections::{BTreeSet, VecDeque};
 
-use agent_loop::{AntSpawnSession, Lines, SessionError, WorkspaceMode};
+use agent_loop::{
+    AntSpawnSession, Lines, SessionError, StagedFile, WorkspaceMode, expect_opened, staged_set_hash,
+};
 use serde_json::Value;
 
 struct Fake {
@@ -60,11 +62,16 @@ fn exec_sends_the_documented_line_and_decodes_base64() {
 
 #[test]
 fn changes_parses_the_set_and_apply_sends_only_what_it_is_given() {
+    let h = staged_set_hash(
+        &[staged("n.txt", 3, "aa")],
+        &[staged("a.txt", 1, "bb")],
+        &["old.txt".into()],
+    );
     let changes = format!(
-        r#"{{"op":"changes","id":1,"added":[{{"path":"n.txt","size":3,"sha256":"aa"}}],"modified":[{{"path":"a.txt","size":1,"sha256":"bb"}}],"deleted":["old.txt"],"later_step":["build.rs"],"refused":[{{"path":".github/x","why":"protected"}}],"set_hash":"{H}"}}"#
+        r#"{{"op":"changes","id":1,"added":[{{"path":"n.txt","size":3,"sha256":"aa"}}],"modified":[{{"path":"a.txt","size":1,"sha256":"bb"}}],"deleted":["old.txt"],"later_step":["build.rs"],"refused":[{{"path":".github/x","why":"protected"}}],"set_hash":"{h}"}}"#
     );
     let applied = format!(
-        r#"{{"op":"applied","id":2,"set_hash":"{H}","applied":["n.txt","a.txt"],"refused":[],"conflicts":[]}}"#
+        r#"{{"op":"applied","id":2,"set_hash":"{h}","applied":["n.txt","a.txt"],"refused":[],"conflicts":[]}}"#
     );
     let mut s = AntSpawnSession::new(Fake::new(&[&changes, &applied]), WorkspaceMode::CopyBack);
     let st = s.changes().unwrap();
@@ -82,7 +89,7 @@ fn changes_parses_the_set_and_apply_sends_only_what_it_is_given() {
     assert!(r.written());
     assert_eq!(
         sent(&s)[1],
-        serde_json::json!({"op":"apply","id":2,"set_hash":H,"deletes":[],"protected":[]})
+        serde_json::json!({"op":"apply","id":2,"set_hash":h,"deletes":[],"protected":[]})
     );
 }
 
@@ -152,12 +159,84 @@ fn a_bad_set_hash_and_an_ended_child_are_errors_not_empty_sets() {
 
 #[test]
 fn close_is_idempotent_and_ends_further_calls() {
-    let mut s = AntSpawnSession::new(
-        Fake::new(&[r#"{"op":"closed","id":1}"#]),
-        WorkspaceMode::CopyBack,
-    );
+    let mut s = AntSpawnSession::new(Fake::new(&[r#"{"op":"closed"}"#]), WorkspaceMode::CopyBack);
     s.close().unwrap();
     s.close().unwrap();
     assert_eq!(s.lines().sent.len(), 1, "the second close sent nothing");
+    assert_eq!(
+        sent(&s)[0],
+        serde_json::json!({"op":"close"}),
+        "AntSpawn refuses any other field on close"
+    );
     assert!(matches!(s.changes(), Err(SessionError::Protocol(_))));
+}
+
+fn staged(path: &str, size: u64, sha256: &str) -> StagedFile {
+    StagedFile {
+        path: path.into(),
+        size,
+        sha256: sha256.into(),
+    }
+}
+
+/// The vectors AntSpawn pins in `set_hash_is_the_documented_byte_format`.
+#[test]
+fn set_hash_matches_antspawns_pinned_vectors() {
+    assert_eq!(
+        staged_set_hash(&[staged("a", 1, "00")], &[], &["b".into()]),
+        "623fae20032d5eb13814a671438750f2c38e653e15c63464d51c204339597e6b"
+    );
+    assert_eq!(
+        staged_set_hash(&[], &[], &[]),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+}
+
+#[test]
+fn a_list_that_does_not_match_its_set_hash_is_refused() {
+    let h = staged_set_hash(&[staged("a", 1, "00")], &[], &[]);
+    let reply = format!(
+        r#"{{"op":"changes","id":1,"added":[{{"path":"other","size":1,"sha256":"00"}}],"modified":[],"deleted":[],"later_step":[],"refused":[],"set_hash":"{h}"}}"#
+    );
+    let mut s = AntSpawnSession::new(Fake::new(&[&reply]), WorkspaceMode::CopyBack);
+    assert!(matches!(s.changes(), Err(SessionError::Protocol(m)) if m.contains("does not name")));
+}
+
+#[test]
+fn an_applied_reply_without_its_lists_is_not_read_as_written() {
+    let reply = format!(r#"{{"op":"applied","id":1,"set_hash":"{H}","applied":[]}}"#);
+    let mut s = AntSpawnSession::new(Fake::new(&[&reply]), WorkspaceMode::CopyBack);
+    assert!(matches!(
+        s.apply(H, &BTreeSet::new(), &BTreeSet::new()),
+        Err(SessionError::Protocol(_))
+    ));
+}
+
+#[test]
+fn an_error_without_an_id_is_a_refusal_with_its_message() {
+    let mut s = AntSpawnSession::new(
+        Fake::new(&[r#"{"op":"error","message":"not a session request: x"}"#]),
+        WorkspaceMode::CopyBack,
+    );
+    assert_eq!(
+        s.exec(&["x".into()]),
+        Err(SessionError::Refused("not a session request: x".into()))
+    );
+}
+
+#[test]
+fn the_opened_line_must_name_the_mode_asked_for() {
+    let opened = r#"{"op":"opened","workspace":"copy-back","root":"C:\\p"}"#;
+    assert_eq!(
+        expect_opened(&mut Fake::new(&[opened]), WorkspaceMode::CopyBack),
+        Ok(())
+    );
+    assert!(matches!(
+        expect_opened(&mut Fake::new(&[opened]), WorkspaceMode::Bind),
+        Err(SessionError::Protocol(_))
+    ));
+    assert!(matches!(
+        expect_opened(&mut Fake::new(&[]), WorkspaceMode::Bind),
+        Err(SessionError::Transport(_))
+    ));
 }

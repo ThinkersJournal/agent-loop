@@ -37,7 +37,7 @@ mod writeback;
 
 pub use antspawn::{
     AntSpawnSandbox, AntSpawnSession, Applied, ChildLines, ExecResult, Lines, PathWhy,
-    SessionError, Staged, StagedFile,
+    SessionError, Staged, StagedFile, expect_opened, staged_set_hash,
 };
 pub use blobinbox::BlobInbox;
 pub use blobstore::BlobStore;

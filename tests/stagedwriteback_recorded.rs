@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use agent_loop::{
     AntSpawnSession, Approver, ChangeSet, Decision, Lines, MemoryBlobs, MemoryLedger,
-    MemoryRecords, Records, RecordsError, StagedWriteBackTool, TOOL_NAME, ToolHost, WorkspaceMode,
-    WorkspaceRecord, WriteBack, WritePolicy, write_back_staged_recorded,
+    MemoryRecords, Records, RecordsError, StagedFile, StagedWriteBackTool, TOOL_NAME, ToolHost,
+    WorkspaceMode, WorkspaceRecord, WriteBack, WritePolicy, staged_set_hash,
+    write_back_staged_recorded,
 };
 
 const H: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -70,13 +71,26 @@ fn log() -> Arc<MemoryRecords> {
     Arc::new(MemoryRecords::new(MemoryBlobs::new()))
 }
 
+fn hash_of(added: &[&str]) -> String {
+    let files: Vec<StagedFile> = added
+        .iter()
+        .map(|p| StagedFile {
+            path: p.to_string(),
+            size: 3,
+            sha256: S.into(),
+        })
+        .collect();
+    staged_set_hash(&files, &[], &[])
+}
+
 fn changes_reply(added: &[&str]) -> String {
     let files: Vec<String> = added
         .iter()
         .map(|p| format!(r#"{{"path":"{p}","size":3,"sha256":"{S}"}}"#))
         .collect();
+    let h = hash_of(added);
     format!(
-        r#"{{"op":"changes","id":1,"added":[{}],"modified":[],"deleted":[],"later_step":[],"refused":[],"set_hash":"{H}"}}"#,
+        r#"{{"op":"changes","id":1,"added":[{}],"modified":[],"deleted":[],"later_step":[],"refused":[],"set_hash":"{h}"}}"#,
         files.join(",")
     )
 }
@@ -144,10 +158,11 @@ fn the_intent_is_durable_before_apply_is_sent_and_the_done_follows() {
         &mut Ask(yes()),
         &mut MemoryLedger::default(),
     );
+    let h = hash_of(&["src/new.rs"]);
     assert_eq!(
         out.outcome,
         WriteBack::Applied {
-            set_hash: H.into(),
+            set_hash: h.clone(),
             paths: vec!["src/new.rs".into()]
         }
     );
@@ -163,7 +178,10 @@ fn the_intent_is_durable_before_apply_is_sent_and_the_done_follows() {
     match &f.done[0] {
         WorkspaceRecord::Done {
             set_hash, outcome, ..
-        } => assert_eq!((set_hash.as_str(), outcome.as_str()), (H, "applied")),
+        } => assert_eq!(
+            (set_hash.as_str(), outcome.as_str()),
+            (h.as_str(), "applied")
+        ),
         other => panic!("{other:?}"),
     }
 }
