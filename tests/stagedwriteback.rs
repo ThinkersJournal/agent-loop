@@ -6,7 +6,8 @@ use std::collections::{BTreeSet, VecDeque};
 
 use agent_loop::{
     AntSpawnSession, ApplyError, Approver, ChangeSet, Decision, Kind, Lines, MemoryLedger, Reason,
-    WorkspaceMode, WriteBack, WritePolicy, change_set_from_staged, write_back_staged,
+    StagedFile, WorkspaceMode, WriteBack, WritePolicy, change_set_from_staged, staged_set_hash,
+    write_back_staged,
 };
 use serde_json::Value;
 
@@ -65,9 +66,30 @@ fn approve(paths: &[&str]) -> Decision {
 }
 
 fn changes_reply(added: &str, modified: &str, deleted: &str, refused: &str) -> String {
+    let h = hash_of(added, modified, deleted);
     format!(
-        r#"{{"op":"changes","id":1,"added":[{added}],"modified":[{modified}],"deleted":[{deleted}],"later_step":[],"refused":[{refused}],"set_hash":"{H}"}}"#
+        r#"{{"op":"changes","id":1,"added":[{added}],"modified":[{modified}],"deleted":[{deleted}],"later_step":[],"refused":[{refused}],"set_hash":"{h}"}}"#
     )
+}
+
+/// The `set_hash` for the same list fragments `changes_reply` takes.
+fn hash_of(added: &str, modified: &str, deleted: &str) -> String {
+    let list = |s: &str| -> Vec<Value> { serde_json::from_str(&format!("[{s}]")).unwrap() };
+    let files = |s: &str| -> Vec<StagedFile> {
+        list(s)
+            .iter()
+            .map(|f| StagedFile {
+                path: f["path"].as_str().unwrap().into(),
+                size: f["size"].as_u64().unwrap(),
+                sha256: f["sha256"].as_str().unwrap().into(),
+            })
+            .collect()
+    };
+    let gone: Vec<String> = list(deleted)
+        .iter()
+        .map(|p| p.as_str().unwrap().into())
+        .collect();
+    staged_set_hash(&files(added), &files(modified), &gone)
 }
 
 fn file(path: &str) -> String {
@@ -113,18 +135,19 @@ fn an_unheld_add_is_applied_and_the_person_sees_antspawns_hash() {
     let mut who = Who::new(approve(&[]));
     let mut ledger = MemoryLedger::default();
     let out = write_back_staged(&mut s, WritePolicy::Ask, &mut who, &mut ledger);
+    let h = hash_of(&file("src/new.rs"), "", "");
     assert_eq!(
         out,
         WriteBack::Applied {
-            set_hash: H.into(),
+            set_hash: h.clone(),
             paths: vec!["src/new.rs".into()]
         }
     );
     assert_eq!(who.asked.len(), 1);
-    assert_eq!(who.asked[0].1, H, "the Ask carries AntSpawn's set_hash");
+    assert_eq!(who.asked[0].1, h, "the Ask carries AntSpawn's set_hash");
     let apply = &sent(&s)[1];
     assert_eq!(apply["op"], "apply");
-    assert_eq!(apply["set_hash"], H);
+    assert_eq!(apply["set_hash"], h);
     assert!(set(&apply["deletes"]).is_empty() && set(&apply["protected"]).is_empty());
     let last = ledger.lines.last().unwrap();
     assert_eq!(
@@ -201,7 +224,7 @@ fn a_protected_path_antspawn_refuses_goes_in_protected_only_when_named() {
     assert_eq!(
         out,
         WriteBack::Failed {
-            set_hash: H.into(),
+            set_hash: hash_of("", &file(".github/workflows/ci.yml"), ""),
             error: ApplyError::Unapproved(vec![".github/workflows/ci.yml".into()])
         }
     );
@@ -224,7 +247,7 @@ fn a_build_script_antspawn_did_not_refuse_is_still_held_by_our_rules() {
     assert_eq!(
         out,
         WriteBack::Failed {
-            set_hash: H.into(),
+            set_hash: hash_of(&file("build.rs"), "", ""),
             error: ApplyError::Unapproved(vec!["build.rs".into()])
         }
     );
@@ -240,7 +263,12 @@ fn deny_sends_no_apply() {
     let mut who = Who::new(Decision::Deny);
     let mut ledger = MemoryLedger::default();
     let out = write_back_staged(&mut s, WritePolicy::Ask, &mut who, &mut ledger);
-    assert_eq!(out, WriteBack::Denied { set_hash: H.into() });
+    assert_eq!(
+        out,
+        WriteBack::Denied {
+            set_hash: hash_of(&file("a.txt"), "", "")
+        }
+    );
     assert_eq!(sent(&s).len(), 1);
     assert_eq!(ledger.lines.last().unwrap().outcome, "denied");
 }
@@ -329,7 +357,7 @@ fn a_path_that_is_not_plain_is_refused_and_never_asked() {
     assert_eq!(
         out,
         WriteBack::Failed {
-            set_hash: H.into(),
+            set_hash: hash_of(&file("../escape.txt"), "", ""),
             error: ApplyError::Refused(vec!["../escape.txt".into()])
         }
     );
