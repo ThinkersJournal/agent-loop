@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.0] — **BREAKING**: rig-agent and rig-core 0.47.2; saved runs from rig 0.46 no longer load
+
+`rig-agent` and `rig-core` move from 0.46.0 to 0.47.2 (CireSnave's standing rule: newest dependencies), with the rest of `Cargo.lock` refreshed. rig 0.47 changed the saved-run format from 5 to 7 and refuses other formats by name, so a snapshot written before this change fails `Driver::open` with `DriverError::Snapshot` ("resume refused: the run is format 5, this rig reads format 7"): finish or discard in-flight runs before upgrading. `src/driver.rs` follows rig's new API: `prepare_request` takes the prompt and returns the whole `CompletionRequest` (`PreparedRequest::request`), and host records are read with `AgentRun::entries()` filtered by kind. Verified: `cargo test --all-features` (every binary `ok`, 0 failed), `cargo clippy --all-features --all-targets -- -D warnings` and `cargo fmt --check` clean. Still fake-only: nothing here ran against a real model provider.
+
 ## [0.3.0] — **BREAKING**: `AntSpawnSession` matches AntSpawn's final session protocol; `persistant` raised
 
 - `AntSpawnSession::changes` recomputes AntSpawn's `set_hash` (new `staged_set_hash`) and refuses a file list that does not match it.
