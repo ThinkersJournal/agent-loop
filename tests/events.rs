@@ -1,22 +1,21 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Events: the driver reports each step in order; a stop, an error and a resume are visible; `Status` folds activity and
 //! cost from them, and an unreported token count stays unknown.
-use std::sync::Arc;
 
 use agent_loop::{
     Activity, Driver, DriverError, End, Event, EventLog, MemoryStore, Model, SessionStore, Status,
     Step, StoreError, ToolHost, ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use agent_loop::{Capabilities, ToolDef};
+use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
-use rig_core::message::ToolName;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
         self.0.stream(r)
@@ -37,12 +36,12 @@ struct Ping {
     fail: bool,
 }
 impl ToolHost for Ping {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
-        vec![Arc::new(ToolDefinition::new(
-            ToolName::new("ping").unwrap(),
+    fn definitions(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new(
+            "ping",
             "ping",
             serde_json::json!({"type":"object","properties":{}}),
-        ))]
+        )]
     }
     async fn call(&mut self, _: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {
         if self.fail {

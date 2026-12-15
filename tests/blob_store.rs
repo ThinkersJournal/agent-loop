@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `BlobStore`: the optimistic-sequence `SessionStore` rules over any `KeyedBlobs`, hash-checked snapshots with fallback to the one
 //! before, a damaged claim that fails closed until `clear_torn`, and (with the `persistant` feature) the same over a real `fs` store.
-use std::sync::Arc;
 
 use agent_loop::{
     BlobStore, Driver, End, KeyedBlobs, MemoryBlobs, Model, RecordsError, SessionStore, StoreError,
     ToolHost, ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use agent_loop::{Capabilities, ToolDef};
+use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
@@ -311,8 +311,8 @@ mod persist {
 #[derive(Clone)]
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
         self.0.stream(r)
@@ -320,7 +320,7 @@ impl Model for Mock {
 }
 struct NoTools;
 impl ToolHost for NoTools {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
+    fn definitions(&self) -> Vec<ToolDef> {
         vec![]
     }
     async fn call(&mut self, _: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {

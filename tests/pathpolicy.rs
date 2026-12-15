@@ -3,13 +3,13 @@
 //! closed, a malformed file is an error, and a real drive shows the model the reason without the tool being called.
 use std::sync::{Arc, Mutex};
 
+use agent_loop::{Capabilities, ToolDef};
 use agent_loop::{
     Driver, End, Hook, MemoryStore, Model, PathPolicy, PathPolicyError, ToolCall, ToolDecision,
     ToolHost, ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
-use rig_core::message::ToolName;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
@@ -155,8 +155,8 @@ fn a_malformed_file_is_an_error_not_an_empty_rule_set() {
 #[derive(Clone)]
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
         self.0.stream(r)
@@ -165,12 +165,12 @@ impl Model for Mock {
 
 struct Edit(Arc<Mutex<Vec<String>>>);
 impl ToolHost for Edit {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
-        vec![Arc::new(ToolDefinition::new(
-            ToolName::new("edit").unwrap(),
+    fn definitions(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new(
+            "edit",
             "edit",
             serde_json::json!({"type":"object","properties":{"path":{"type":"string"}}}),
-        ))]
+        )]
     }
     async fn call(&mut self, _: &str, _: &str, args: &serde_json::Value) -> ToolOutcome {
         self.0

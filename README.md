@@ -9,7 +9,7 @@ workspace modes and change-set write-back that `docs/SANDBOX.md` describes. The 
 
 **Saved sessions are engine-specific.** What a `SessionStore` holds is rig-agent's serialised run, in its own format version, so
 a session saved by this driver cannot be resumed by a driver built on another engine. A fallback to goose-agent would cover new
-sessions only. The traits `Model`, `ToolHost` and `ContextPolicy` still name rig-core types; `docs/WRAP.md` says what wrapping
+sessions only. The traits `Model` and `ContextPolicy` still name rig-core types; `docs/WRAP.md` says what wrapping
 them would cost and why that waits for a consumer.
 
 **Workspace records** (`docs/RUN-RECORD.md`): the log and its resume fold exist (`RecordLog`, `ResumeFacts`; PersistAnt storage behind the

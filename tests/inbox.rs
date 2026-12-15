@@ -3,21 +3,21 @@
 //! acknowledgement is lost, and is acknowledged only after the run holding it is saved.
 use std::sync::Arc;
 
+use agent_loop::{Capabilities, ToolDef};
 use agent_loop::{
     Driver, DriverError, End, Inbox, InboxError, MemoryInbox, MemoryStore, Model, Queued,
     SessionStore, StoreError, ToolHost, ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
-use rig_core::message::ToolName;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 #[derive(Clone)]
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
         self.0.stream(r)
@@ -47,12 +47,12 @@ fn one_turn() -> Mock {
 
 struct Ping;
 impl ToolHost for Ping {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
-        vec![Arc::new(ToolDefinition::new(
-            ToolName::new("ping").unwrap(),
+    fn definitions(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new(
+            "ping",
             "ping",
             serde_json::json!({"type":"object","properties":{}}),
-        ))]
+        )]
     }
     async fn call(&mut self, _: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {
         ToolOutcome::ok("pong")

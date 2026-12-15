@@ -3,21 +3,22 @@
 //! breaks pairing stops the drive before the model is called; a resume derives the same request.
 use std::sync::Arc;
 
+use agent_loop::{Capabilities, ToolDef};
 use agent_loop::{
     ContextPolicy, Driver, DriverError, End, Event, EventLog, KeepRecent, MemoryStore, Model,
     RunControl, ToolHost, ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
-use rig_core::message::{Message, ToolName};
+use rig_core::message::Message;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 #[derive(Clone)]
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
         self.0.stream(r)
@@ -48,12 +49,12 @@ struct Step {
     stop_on: Option<(usize, RunControl)>,
 }
 impl ToolHost for Step {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
-        vec![Arc::new(ToolDefinition::new(
-            ToolName::new("step").unwrap(),
+    fn definitions(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new(
+            "step",
             "step",
             serde_json::json!({"type":"object","properties":{}}),
-        ))]
+        )]
     }
     async fn call(&mut self, _: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {
         self.n += 1;

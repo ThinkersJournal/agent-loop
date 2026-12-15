@@ -362,7 +362,7 @@ pub struct StagedWriteBackTool<L: Lines, A, G> {
 }
 
 impl<L: Lines, A: Approver, G: Ledger> ToolHost for StagedWriteBackTool<L, A, G> {
-    fn definitions(&self) -> Vec<Arc<rig_core::completion::ToolDefinition>> {
+    fn definitions(&self) -> Vec<crate::tooldef::ToolDef> {
         tool_definitions(self.session.mode(), self.policy)
     }
 

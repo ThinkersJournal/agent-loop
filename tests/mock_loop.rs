@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Slice 1 acceptance: the three traits drive a rig `AgentRun` with a mock model, and a run whose store dies
 //! mid-run resumes from the stored snapshot to the same history as an uninterrupted one.
-use std::sync::Arc;
 
+use agent_loop::{Capabilities, ToolDef};
 use agent_loop::{
     Driver, DriverError, End, MemoryStore, Model, SessionStore, StoreError, ToolHost, ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
-use rig_core::message::ToolName;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
         self.0.stream(r)
@@ -48,12 +47,12 @@ struct Adder {
     calls: Vec<String>,
 }
 impl ToolHost for Adder {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
-        vec![Arc::new(ToolDefinition::new(
-            ToolName::new("add").unwrap(),
+    fn definitions(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new(
+            "add",
             "add x and y",
             serde_json::json!({"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"}},"required":["x","y"]}),
-        ))]
+        )]
     }
     async fn call(&mut self, id: &str, _name: &str, a: &serde_json::Value) -> ToolOutcome {
         self.calls.push(id.to_string());

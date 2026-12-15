@@ -2,21 +2,21 @@
 //! Hooks: deny a tool, patch its arguments, rewrite its outcome, stop before a model call, and the wrap-up on stop.
 use std::sync::{Arc, Mutex};
 
+use agent_loop::{Capabilities, ToolDef};
 use agent_loop::{
     Driver, End, Event, EventLog, Hook, MemoryStore, Model, ModelDecision, StopReason, ToolCall,
     ToolDecision, ToolHost, ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
-use rig_core::message::ToolName;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 #[derive(Clone)]
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
         self.0.stream(r)
@@ -46,12 +46,12 @@ struct Ping {
     ran_with: Vec<serde_json::Value>,
 }
 impl ToolHost for Ping {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
-        vec![Arc::new(ToolDefinition::new(
-            ToolName::new("ping").unwrap(),
+    fn definitions(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new(
+            "ping",
             "ping",
             serde_json::json!({"type":"object","properties":{}}),
-        ))]
+        )]
     }
     async fn call(&mut self, _: &str, _: &str, args: &serde_json::Value) -> ToolOutcome {
         self.ran_with.push(args.clone());

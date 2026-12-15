@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use rig_core::completion::ToolDefinition;
 
 use crate::driver::{ToolHost, ToolOutcome};
+use crate::tooldef::ToolDef;
 
 /// Idempotency journal around any [`ToolHost`], keyed by the provider's tool-call id.
 ///
@@ -53,7 +51,7 @@ impl<H: ToolHost> Journal<H> {
 }
 
 impl<H: ToolHost> ToolHost for Journal<H> {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
+    fn definitions(&self) -> Vec<ToolDef> {
         self.inner.definitions()
     }
 

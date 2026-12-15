@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use agent_loop::{Capabilities, ToolDef};
 use agent_loop::{
     Driver, End, FileInbox, FileStore, Inbox, Model, SessionStore, StoreError, ToolHost,
     ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
@@ -222,8 +223,8 @@ fn prune_removes_acknowledged_messages_but_keeps_the_newest_so_ids_are_not_reuse
 #[derive(Clone)]
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
     async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
         self.0.stream(r)
@@ -231,7 +232,7 @@ impl Model for Mock {
 }
 struct NoTools;
 impl ToolHost for NoTools {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
+    fn definitions(&self) -> Vec<ToolDef> {
         vec![]
     }
     async fn call(&mut self, _: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {
