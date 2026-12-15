@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Context policy: a model call sends a shortened, pairing-safe copy; the run's own history is untouched; a policy that
 //! breaks pairing stops the drive before the model is called; a resume derives the same request.
-use std::sync::Arc;
-
 use agent_loop::{Capabilities, ToolDef};
 use agent_loop::{
-    ContextPolicy, Driver, DriverError, End, Event, EventLog, KeepRecent, MemoryStore, Model,
-    RunControl, ToolHost, ToolOutcome,
+    ContextPolicy, Driver, DriverError, End, Event, EventLog, KeepRecent, MemoryStore, Message,
+    Model, Role, RunControl, ToolHost, ToolOutcome,
 };
 use rig_core::completion::CompletionRequest;
 use rig_core::error::ProviderError;
-use rig_core::message::Message;
 use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
@@ -141,7 +138,7 @@ async fn old_turns_are_left_out_of_the_request_but_stay_in_the_run() {
 /// Keeps the opening message and the final one, dropping the assistant call in between: an orphan tool result.
 struct Orphans;
 impl ContextPolicy for Orphans {
-    fn shape(&mut self, t: &[Arc<Message>]) -> Option<Vec<Arc<Message>>> {
+    fn shape(&mut self, t: &[Message]) -> Option<Vec<Message>> {
         (t.len() >= 3).then(|| vec![t[0].clone(), t[t.len() - 1].clone()])
     }
 }
@@ -165,7 +162,7 @@ async fn a_policy_that_breaks_pairing_stops_the_drive_before_the_model_is_called
 /// Drops everything, the prompt included.
 struct DropsPrompt;
 impl ContextPolicy for DropsPrompt {
-    fn shape(&mut self, t: &[Arc<Message>]) -> Option<Vec<Arc<Message>>> {
+    fn shape(&mut self, t: &[Message]) -> Option<Vec<Message>> {
         Some(t[..t.len() - 1].to_vec())
     }
 }
@@ -225,4 +222,53 @@ async fn a_resume_derives_the_same_shortened_request() {
     for marker in ["RESULT-1", "RESULT-2"] {
         assert!(!want.contains(marker) && !got.contains(marker), "{marker}");
     }
+}
+
+/// Sends the transcript back unchanged, keeping what it could read of each message.
+#[derive(Clone, Default)]
+struct Echo(std::rc::Rc<std::cell::RefCell<Vec<Message>>>);
+impl ContextPolicy for Echo {
+    fn shape(&mut self, t: &[Message]) -> Option<Vec<Message>> {
+        *self.0.borrow_mut() = t.to_vec();
+        Some(t.to_vec())
+    }
+}
+
+#[tokio::test]
+async fn passing_messages_through_a_policy_loses_nothing() {
+    let base = four_calls();
+    let mut d = Driver::new(
+        "s",
+        base.clone(),
+        Step::default(),
+        MemoryStore::new(),
+        spec(),
+    );
+    let mut run = d.open("TASK-PROMPT", 8).unwrap();
+    d.drive(&mut run).await.unwrap();
+
+    let m = four_calls();
+    let seen = Echo::default();
+    let mut d = Driver::new("s", m.clone(), Step::default(), MemoryStore::new(), spec());
+    d.set_context_policy(seen.clone());
+    let mut run = d.open("TASK-PROMPT", 8).unwrap();
+    d.drive(&mut run).await.unwrap();
+    assert_eq!(requests(&m), requests(&base));
+
+    // The view a policy decides from: roles, text, and each result answering its call.
+    let t = seen.0.borrow();
+    assert_eq!(
+        (t[0].role(), t[0].text().as_str()),
+        (Role::User, "TASK-PROMPT")
+    );
+    assert_eq!(t[1].role(), Role::Assistant);
+    let call = &t[1].tool_calls()[0];
+    assert_eq!((call.call_id.as_str(), call.name.as_str()), ("c1", "step"));
+    assert_eq!(call.arguments, serde_json::json!({}));
+    let result = &t[2].tool_results()[0];
+    assert_eq!(
+        (result.call_id.as_str(), result.name.as_str()),
+        ("c1", "step")
+    );
+    assert_eq!((result.text.as_str(), result.is_error), ("RESULT-1", false));
 }

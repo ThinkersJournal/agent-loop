@@ -8,7 +8,7 @@
 //! [`Event`]s with a [`Status`] fold, a [`Hook`] (stop, allow/patch/deny a tool, rewrite its outcome, wrap-up), and a [`ContextPolicy`] (what each call sends).
 //! [`BlobStore`] and [`BlobInbox`] (over PersistAnt) and the power-loss-careful [`FileStore`] and [`FileInbox`] are here. Not yet here: summarising dropped turns.
 //! The run handle ([`Run`]) and its settings ([`RunConfig`]) are our own types, as are [`ToolDef`] and [`Capabilities`];
-//! `Model::stream` and `ContextPolicy` still name rig-core types (`docs/WRAP.md`, stage 3). A saved session is the engine's: a different
+//! [`Message`] too; `Model::stream` still names rig-core types (`docs/WRAP.md`, stage 3). A saved session is the engine's: a different
 //! engine cannot resume it.
 
 mod antspawn;
@@ -25,6 +25,7 @@ mod file;
 mod hook;
 mod inbox;
 mod journal;
+mod message;
 mod networkpolicy;
 mod pathpolicy;
 mod records;
@@ -55,6 +56,7 @@ pub use file::{FileInbox, FileStore};
 pub use hook::{Hook, ModelDecision, StopReason, ToolCall, ToolDecision};
 pub use inbox::{Inbox, InboxError, MemoryInbox, Queued};
 pub use journal::Journal;
+pub use message::{Message, MessageToolCall, MessageToolResult, Role};
 pub use networkpolicy::{NetworkPolicy, NetworkPolicyError};
 pub use pathpolicy::{PathPolicy, PathPolicyError};
 pub use records::{

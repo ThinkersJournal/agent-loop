@@ -1,6 +1,7 @@
 # Wrapping rig's types behind our traits (scoping note)
 
-Status: **stages 1 and 2 of option C are built** (`Run`, `RunConfig`, `ToolDef`, `Capabilities`); stage 3 is not. Sections 1-6
+Status: **stages 1 and 2 of option C are built** (`Run`, `RunConfig`, `ToolDef`, `Capabilities`); of stage 3, `Message` and `ContextPolicy` are (`Message` holds rig's message rather than converting it,
+so nothing is lost); `ModelRequest`, the stream, the error and `RigModel` are not. Sections 1-6
 below are the proposal as it was written, read at `origin/main` `6f789e4` (0.0.23). This note answers "what does the
 public API of `agent-loop` expose from rig today, what would it cost to stop, and what should go first". The decision is the PM's
 (it is a breaking API change; pre-1.0 that is a 0.n bump, which the PM allocates).

@@ -12,16 +12,15 @@
 //! Not here: summarising the dropped turns. That needs a model call, so it is a driver step of its own, not a policy: see
 //! [`Summarise`] and `Driver::set_summariser`.
 
-use std::sync::Arc;
-
 use rig_core::conversation::pairing::safe_start;
-use rig_core::message::Message;
+
+use crate::message::Message;
 
 /// Decides what a model call sends. `transcript` is everything the run holds for this call, **the prompt being the last
 /// message**; the answer must keep that last message.
 pub trait ContextPolicy {
     /// `Some(messages)` to send these instead of the whole transcript, `None` to send it all.
-    fn shape(&mut self, transcript: &[Arc<Message>]) -> Option<Vec<Arc<Message>>>;
+    fn shape(&mut self, transcript: &[Message]) -> Option<Vec<Message>>;
 }
 
 /// Keep the first `head` messages (the task) and the last `tail` messages, cutting on a turn boundary.
@@ -36,16 +35,17 @@ pub struct KeepRecent {
 }
 
 impl ContextPolicy for KeepRecent {
-    fn shape(&mut self, transcript: &[Arc<Message>]) -> Option<Vec<Arc<Message>>> {
+    fn shape(&mut self, transcript: &[Message]) -> Option<Vec<Message>> {
         let len = transcript.len();
         if len <= self.head + self.tail {
             return None;
         }
-        let start = safe_start(transcript, len - self.tail);
+        let inner: Vec<_> = transcript.iter().map(|m| m.0.clone()).collect();
+        let start = safe_start(&inner, len - self.tail);
         if start <= self.head {
             return None;
         }
-        let mut out: Vec<Arc<Message>> = transcript[..self.head].to_vec();
+        let mut out: Vec<Message> = transcript[..self.head].to_vec();
         out.extend_from_slice(&transcript[start..]);
         Some(out)
     }

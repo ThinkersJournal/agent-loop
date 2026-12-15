@@ -326,10 +326,12 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
         };
         let mut all = history;
         all.push(prompt.clone());
-        let Some(mut shaped) = policy.shape(&all) else {
+        let ours: Vec<_> = all.iter().cloned().map(crate::message::Message).collect();
+        let Some(shaped) = policy.shape(&ours) else {
             all.pop();
             return Ok((all, prompt, patch));
         };
+        let mut shaped: Vec<Arc<Message>> = shaped.into_iter().map(|m| m.0).collect();
         match shaped.last() {
             Some(last) if Arc::ptr_eq(last, &prompt) || **last == *prompt => {}
             _ => {
