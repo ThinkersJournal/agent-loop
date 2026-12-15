@@ -18,9 +18,9 @@ Ruled by CireSnave 2026-11-06 (board 373 Q2), verbatim: *"373: B1 and B2.  I'd l
 | P1 | `PathPolicy`, `CommandPolicy` (`[[path]]` rules with `match`/`not_match` examples checked at load) | done | `cargo test --test pathpolicy --test commandpolicy` |
 | P2 | `NetworkPolicy`, `SecretPolicy` (unit tests in `src/networkpolicy.rs`, `src/secretpolicy.rs`) | done | `cargo test --lib` |
 | P3 | Allow/Ask decisions that need a human: the consent channel | open | blocked on OverMind (`docs/SANDBOX.md` 6.4: a "tool call" consent kind is a closed-set change); the host must call `check_resume` |
-| S1 | `FileStore`/`FileInbox` (flush with `sync_all`) | done, power-cut behaviour not tested | `cargo test --test file` |
+| S1 | `FileStore`/`FileInbox` (flush with `sync_all`) | removed by S3 | - |
 | S2 | `BlobStore`/`BlobInbox` over PersistAnt `KeyedBlobs`, hash-checked, torn values fail closed, journal saved beside the snapshot | done | `cargo test --all-features --test blob_store --test blob_inbox` |
-| S3 | Retire `FileStore`/`FileInbox` | blocked | PM ruling 2026-12-14: both stay until PersistAnt has `Machine` durability on Windows (`docs/PERSIST-MIGRATION.md` 7, 8) |
+| S3 | Retire `FileStore`/`FileInbox` | done | `cargo test --all-features --test blob_store --test blob_inbox --test blob_driver`; durability is PersistAnt 0.29.6 `fs-durable` (`docs/PERSIST-MIGRATION.md` 8) |
 | R1 | Workspace record log and resume fold (`RecordLog`, `ResumeFacts`), PersistAnt storage behind the `persistant` feature | done | `cargo test --all-features --test records` |
 | R2 | `write_back_recorded`, `recover_unfinished`, `check_resume`, `RecordedWriteBackTool` | done | `cargo test --all-features --test writeback_recorded --test recorded_tool` |
 | R3 | A record that survives a power cut: `RegistryBlobs` over a PersistAnt registry backend meeting `durable_records_needs()` | done on Unix only (PersistAnt `fs-durable`; power cuts are PersistAnt's, ext4 in a Hyper-V guest, not ours). Windows is offered nothing; NTFS, macOS, host power loss and the disk cache are unverified | `cargo test --all-features --test records` (the `fs-durable` test is compiled on Unix only) |
@@ -47,8 +47,7 @@ Ruled by CireSnave 2026-11-06 (board 373 Q2), verbatim: *"373: B1 and B2.  I'd l
 | A damaged record is reported as torn, never trusted | `cargo test --all-features --test records` |
 | A damaged snapshot fails closed until `BlobStore::clear_torn`; a damaged inbox message is skipped and listed by `BlobInbox::torn` | `cargo test --all-features --test blob_store --test blob_inbox` |
 | `BlobStore::save_journal`/`load_journal` keep the journal beside the snapshot | `cargo test --all-features --test blob_store` |
-| `FileStore`/`FileInbox` flush with `sync_all` | `cargo test --test file` shows round trips; it does not show a power cut (the README says "not power-cut tested") |
-| A record survives a power cut on Unix over `fs-durable` only, at PersistAnt's tested scope | `cargo test --all-features --test records` on Unix shows it opens and round-trips; the power cuts are PersistAnt's `matrix/opendal-machine.tsv`, row R3 |
+| A record survives a power cut over `fs-durable` (Unix and Windows) at PersistAnt's tested scope | `cargo test --all-features --test records` shows it opens and round-trips; the power cuts are PersistAnt's `matrix/opendal-machine.tsv` (ext4 in a Hyper-V guest; NTFS 3 of 3 in 2 runs; not shown: flush's own effect on NTFS, host power loss, disk cache, ReFS) |
 | Early and not published (`publish = false`, version 0.x) | `grep -n 'publish\|^version' Cargo.toml` |
 
 — lane: agent-loop

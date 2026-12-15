@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! An [`Inbox`] over any [`KeyedBlobs`] (`docs/PERSIST-MIGRATION.md`, slice 2): the way injected messages are kept durably through
-//! PersistAnt without a private disk backend. It follows [`FileInbox`](crate::FileInbox): one value per message
+//! PersistAnt without a private disk backend. It keeps one value per message
 //! (`inbox/<session>/<id>.msg`), an acknowledgement marker (`<id>.ack`), `prune`, and ids that are never reused.
 //!
 //! Every value is `<sha256 hex>\n<body>`, because on some backends (PersistAnt `fs` writes in place) a value can be visible before
@@ -9,12 +9,12 @@
 //! nothing the sender was told was kept. A damaged **marker** counts as *not* acknowledged: the message is delivered again, which
 //! the driver already tolerates (it recognises a message by id).
 //!
-//! **Durability is the backend's** (`Process` on PersistAnt `fs`); `FileInbox` stays for power-loss care. See the design note.
+//! **Durability is the backend's** (`Process` on PersistAnt `fs`); for a power cut, open the backend with `durable_records_needs()`. See the design note.
 
 use std::collections::HashSet;
 
-use crate::file::encode;
 use crate::inbox::{Inbox, InboxError, Queued};
+use crate::names::encode;
 use crate::records::{KeyedBlobs, RecordsError, open_value, seal};
 
 fn backend(e: RecordsError) -> InboxError {
