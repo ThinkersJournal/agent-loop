@@ -5,14 +5,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use agent_loop::{Capabilities, ToolDef};
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use agent_loop::{
     Driver, End, FileInbox, FileStore, Inbox, Model, SessionStore, StoreError, ToolHost,
     ToolOutcome,
 };
-use rig_core::completion::CompletionRequest;
-use rig_core::error::ProviderError;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 /// A fresh directory under the system temp dir, removed on drop.
@@ -226,8 +223,8 @@ impl Model for Mock {
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 struct NoTools;

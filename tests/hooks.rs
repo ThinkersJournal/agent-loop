@@ -2,14 +2,11 @@
 //! Hooks: deny a tool, patch its arguments, rewrite its outcome, stop before a model call, and the wrap-up on stop.
 use std::sync::{Arc, Mutex};
 
-use agent_loop::{Capabilities, ToolDef};
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use agent_loop::{
     Driver, End, Event, EventLog, Hook, MemoryStore, Model, ModelDecision, StopReason, ToolCall,
     ToolDecision, ToolHost, ToolOutcome,
 };
-use rig_core::completion::CompletionRequest;
-use rig_core::error::ProviderError;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 #[derive(Clone)]
@@ -18,8 +15,8 @@ impl Model for Mock {
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 

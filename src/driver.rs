@@ -9,9 +9,7 @@ use rig_agent::run::{
 };
 use rig_core::completion::CompletionRequest;
 use rig_core::conversation::{Aside, Author};
-use rig_core::error::ProviderError;
 use rig_core::message::Message;
-use rig_core::streaming::CompletionStream;
 use rig_core::tool::{ToolErrorKind, ToolExecutionError, ToolOutput, ToolResult};
 use sha2::{Digest, Sha256};
 
@@ -20,6 +18,7 @@ use crate::control::RunControl;
 use crate::events::{Event, EventSink};
 use crate::hook::{Hook, ModelDecision, StopReason, ToolCall, ToolDecision};
 use crate::inbox::Inbox;
+use crate::model::{ModelError, ModelRequest, ModelStream};
 use crate::run::{Run, RunConfig};
 use crate::store::{SessionStore, StoreError};
 use crate::tooldef::{Capabilities, ToolDef};
@@ -32,8 +31,8 @@ pub trait Model {
     fn capabilities(&self) -> Capabilities;
     fn stream(
         &self,
-        request: CompletionRequest,
-    ) -> impl Future<Output = Result<CompletionStream, ProviderError>>;
+        request: ModelRequest,
+    ) -> impl Future<Output = Result<ModelStream, ModelError>>;
 }
 
 pub use crate::hook::ToolOutcome;
@@ -293,10 +292,11 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
         ask.push_str(&format!("Excerpt (JSON messages):\n{excerpt}"));
         let stream = self
             .model
-            .stream(CompletionRequest::new(Message::user(ask)))
+            .stream(ModelRequest(CompletionRequest::new(Message::user(ask))))
             .await
             .map_err(|e| rerr("summary stream open", &e))?;
         let response = stream
+            .0
             .finish()
             .await
             .map_err(|e| rerr("summary finish", &e))?;
@@ -519,9 +519,10 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                     let request = prepared.request;
                     let mut stream = self
                         .model
-                        .stream(request)
+                        .stream(ModelRequest(request))
                         .await
-                        .map_err(|e| rerr("stream open", &e))?;
+                        .map_err(|e| rerr("stream open", &e))?
+                        .0;
                     let mut assembler = StreamedTurnAssembler::new(policy);
                     while let Some(item) = stream.next().await {
                         let item = item.map_err(|e| rerr("stream", &e))?;

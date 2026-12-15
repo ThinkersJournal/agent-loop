@@ -31,6 +31,10 @@ impl ToolDef {
         }
     }
 
+    pub(crate) fn from_engine(d: &ToolDefinition) -> Self {
+        Self::new(d.name.as_str(), d.description.clone(), d.parameters.clone())
+    }
+
     pub(crate) fn into_engine(self) -> Result<Arc<ToolDefinition>, EmptyToolName> {
         Ok(Arc::new(ToolDefinition::new(
             ToolName::new(self.name)?,

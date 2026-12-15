@@ -6,10 +6,7 @@ use agent_loop::{
     Activity, Driver, DriverError, End, Event, EventLog, MemoryStore, Model, SessionStore, Status,
     Step, StoreError, ToolHost, ToolOutcome,
 };
-use agent_loop::{Capabilities, ToolDef};
-use rig_core::completion::CompletionRequest;
-use rig_core::error::ProviderError;
-use rig_core::streaming::CompletionStream;
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 struct Mock(MockCompletionModel);
@@ -17,8 +14,8 @@ impl Model for Mock {
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 

@@ -2,14 +2,11 @@
 //! RunControl: inject reaches the model and survives a restart (saved in the run); soft stop finishes the tool
 //! batch, saves, and resumes; a message queued at stop time is delivered after resume.
 
-use agent_loop::{Capabilities, ToolDef};
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use agent_loop::{
     Driver, DriverError, End, MemoryStore, Model, RunControl, SessionStore, StoreError, ToolHost,
     ToolOutcome,
 };
-use rig_core::completion::CompletionRequest;
-use rig_core::error::ProviderError;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 /// Wraps a mock and keeps a clone so the test can read the requests the model received.
@@ -19,8 +16,8 @@ impl Model for Mock {
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 

@@ -4,26 +4,23 @@
 use std::sync::{Arc, Mutex};
 
 use agent_loop::{
-    Capabilities, Driver, DriverError, MemoryStore, Model, RunConfig, ToolDef, ToolHost,
-    ToolOutcome,
+    Capabilities, Driver, DriverError, MemoryStore, Model, ModelError, ModelRequest, ModelStream,
+    RunConfig, ToolDef, ToolHost, ToolOutcome,
 };
-use rig_core::completion::CompletionRequest;
-use rig_core::error::ProviderError;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 struct Spy {
     inner: MockCompletionModel,
-    seen: Arc<Mutex<Vec<CompletionRequest>>>,
+    seen: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
 impl Model for Spy {
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
         self.seen.lock().unwrap().push(r.clone());
-        self.inner.stream(r)
+        Ok(ModelStream::from_rig(self.inner.stream(r.into_rig())?))
     }
 }
 
@@ -42,7 +39,7 @@ impl ToolHost for One {
     }
 }
 
-type Seen = Arc<Mutex<Vec<CompletionRequest>>>;
+type Seen = Arc<Mutex<Vec<ModelRequest>>>;
 
 async fn drive(name: &'static str) -> (Result<(), DriverError>, Seen) {
     let seen = Seen::default();
@@ -70,11 +67,11 @@ async fn a_definition_reaches_the_request_field_for_field() {
     let (out, seen) = drive("add").await;
     out.unwrap();
     let seen = seen.lock().unwrap();
-    let got = &seen[0].tools;
-    assert_eq!(got.len(), 1);
-    assert_eq!(got[0].name.as_str(), "add");
-    assert_eq!(got[0].description, "what it does");
-    assert_eq!(got[0].parameters, One("add").definitions()[0].parameters);
+    assert_eq!(seen[0].tools(), One("add").definitions());
+    // The request reads back through our own view: the prompt is the only message.
+    let messages = seen[0].messages();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].text(), "go");
 }
 
 #[tokio::test]

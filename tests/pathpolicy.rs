@@ -3,14 +3,11 @@
 //! closed, a malformed file is an error, and a real drive shows the model the reason without the tool being called.
 use std::sync::{Arc, Mutex};
 
-use agent_loop::{Capabilities, ToolDef};
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use agent_loop::{
     Driver, End, Hook, MemoryStore, Model, PathPolicy, PathPolicyError, ToolCall, ToolDecision,
     ToolHost, ToolOutcome,
 };
-use rig_core::completion::CompletionRequest;
-use rig_core::error::ProviderError;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 const RULES: &str = r#"
@@ -158,8 +155,8 @@ impl Model for Mock {
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 

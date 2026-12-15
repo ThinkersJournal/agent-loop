@@ -2,14 +2,11 @@
 //! Summarising dropped turns: a separate model call replaces what the cut leaves out, it is cached and refreshed only when
 //! `every` messages have newly fallen out, the run's own history stays whole, and a failed summary stops the drive.
 
-use agent_loop::{Capabilities, ToolDef};
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use agent_loop::{
     Driver, DriverError, End, Event, EventLog, Hook, MemoryStore, Model, ModelDecision, Summarise,
     SummaryCache, ToolHost, ToolOutcome,
 };
-use rig_core::completion::CompletionRequest;
-use rig_core::error::ProviderError;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 #[derive(Clone)]
@@ -18,8 +15,8 @@ impl Model for Mock {
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 

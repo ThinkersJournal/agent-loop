@@ -1,4 +1,4 @@
-kind: **BREAKING**: `ToolHost::definitions`, `Model::capabilities` and `ContextPolicy` use our own types
+kind: **BREAKING**: `ToolHost`, `Model` and `ContextPolicy` use our own types
 ---
 `ToolHost::definitions` returns `Vec<ToolDef>` (was `Vec<Arc<rig_core::completion::ToolDefinition>>`) and
 `Model::capabilities` returns `Capabilities` (was `rig_core::completion::ProviderCapabilities`); `docs/WRAP.md`, stage 2.
@@ -10,3 +10,6 @@ the model is called. Verified by `tests/tooldef.rs` and the unit test in `src/to
 `ContextPolicy::shape` takes `&[Message]` and returns `Option<Vec<Message>>` (was rig's `Arc<Message>`). `Message` holds the
 engine's message unconverted and exposes `role`, `text`, `tool_calls` and `tool_results`; build one with `Message::system`,
 `user` or `assistant`. Verified by `tests/context.rs`.
+
+`Model::stream` takes `ModelRequest` and returns `Result<ModelStream, ModelError>`. A rig-backed `Model` becomes
+`Ok(ModelStream::from_rig(model.stream(request.into_rig())?))`. A model that is not rig's cannot yet build a `ModelStream`.
