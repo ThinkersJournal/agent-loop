@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The idempotency journal: a crash after a tool ran but before its answer was saved must not run it twice.
-use std::sync::Arc;
 
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use agent_loop::{
     Driver, DriverError, End, Journal, MemoryStore, Model, SessionStore, StoreError, ToolHost,
     ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
-use rig_core::error::ProviderError;
-use rig_core::message::ToolName;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 
@@ -45,12 +41,12 @@ struct Bank {
     charges: Vec<i64>,
 }
 impl ToolHost for Bank {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
-        vec![Arc::new(ToolDefinition::new(
-            ToolName::new("charge").unwrap(),
+    fn definitions(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new(
+            "charge",
             "charge cents",
             serde_json::json!({"type":"object","properties":{"cents":{"type":"number"}},"required":["cents"]}),
-        ))]
+        )]
     }
     async fn call(&mut self, _id: &str, _n: &str, a: &serde_json::Value) -> ToolOutcome {
         self.charges.push(a["cents"].as_i64().unwrap());
@@ -153,7 +149,7 @@ async fn journal_stops_the_repeat_across_a_restart() {
 async fn journal_round_trips_errors_too() {
     struct Failing;
     impl ToolHost for Failing {
-        fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
+        fn definitions(&self) -> Vec<ToolDef> {
             vec![]
         }
         async fn call(&mut self, _: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {

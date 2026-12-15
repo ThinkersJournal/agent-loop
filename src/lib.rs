@@ -7,8 +7,9 @@
 //! [`Journal`], a [`RunControl`] handle (soft stop, inject, durable inject through an [`Inbox`]), and typed
 //! [`Event`]s with a [`Status`] fold, a [`Hook`] (stop, allow/patch/deny a tool, rewrite its outcome, wrap-up), and a [`ContextPolicy`] (what each call sends).
 //! [`BlobStore`] and [`BlobInbox`] (over PersistAnt) and the power-loss-careful [`FileStore`] and [`FileInbox`] are here. Not yet here: summarising dropped turns.
-//! The run handle ([`Run`]) and its settings ([`RunConfig`]) are our own types; the `Model`, `ToolHost` and `ContextPolicy` traits
-//! still name rig-core types (`docs/WRAP.md`, stages 2 and 3, waiting for a consumer). A saved session is the engine's: a different
+//! The run handle ([`Run`]) and its settings ([`RunConfig`]) are our own types, as are [`ToolDef`] and [`Capabilities`];
+//! [`Message`], [`ModelRequest`],
+//! [`ModelStream`] and [`ModelError`] too; rig-core's types show only in the conversions a rig-backed `Model` calls (`docs/WRAP.md`, stage 3). A saved session is the engine's: a different
 //! engine cannot resume it.
 
 mod antspawn;
@@ -25,6 +26,8 @@ mod file;
 mod hook;
 mod inbox;
 mod journal;
+mod message;
+mod model;
 mod networkpolicy;
 mod pathpolicy;
 mod records;
@@ -32,6 +35,7 @@ mod run;
 mod secretpolicy;
 mod stagedwriteback;
 mod store;
+mod tooldef;
 mod workspace;
 mod writeback;
 
@@ -54,6 +58,8 @@ pub use file::{FileInbox, FileStore};
 pub use hook::{Hook, ModelDecision, StopReason, ToolCall, ToolDecision};
 pub use inbox::{Inbox, InboxError, MemoryInbox, Queued};
 pub use journal::Journal;
+pub use message::{Message, MessageToolCall, MessageToolResult, Role};
+pub use model::{ModelError, ModelRequest, ModelStream};
 pub use networkpolicy::{NetworkPolicy, NetworkPolicyError};
 pub use pathpolicy::{PathPolicy, PathPolicyError};
 pub use records::{
@@ -68,6 +74,7 @@ pub use stagedwriteback::{
     StagedWriteBackTool, change_set_from_staged, write_back_staged, write_back_staged_recorded,
 };
 pub use store::{MemoryStore, SessionStore, StoreError};
+pub use tooldef::{Capabilities, ToolDef};
 pub use workspace::{
     ApprovalStore, MemoryApprovals, PolicyError, Sandbox, SandboxError, Selection, Why, Workspace,
     WorkspaceMode, open_workspace, policy_hash, requested_mode, select_mode,

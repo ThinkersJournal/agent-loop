@@ -11,12 +11,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rig_core::completion::ToolDefinition;
-use rig_core::message::ToolName;
-
 use crate::changeset::{ApplyError, ChangeSet, Manifest, RealTree, WorkCopy, apply, diff};
 use crate::driver::{ToolHost, ToolOutcome};
 use crate::records::{Records, RecordsError, ResumeFacts, WorkspaceRecord};
+use crate::tooldef::ToolDef;
 use crate::workspace::WorkspaceMode;
 
 /// The tool's name as the model sees it.
@@ -432,18 +430,15 @@ pub fn check_resume(
 }
 
 /// The one tool's definition, or none when it must not be offered.
-pub(crate) fn tool_definitions(
-    mode: WorkspaceMode,
-    policy: WritePolicy,
-) -> Vec<Arc<ToolDefinition>> {
+pub(crate) fn tool_definitions(mode: WorkspaceMode, policy: WritePolicy) -> Vec<ToolDef> {
     if mode != WorkspaceMode::CopyBack || policy == WritePolicy::Deny {
         return vec![];
     }
-    vec![Arc::new(ToolDefinition::new(
-        ToolName::new(TOOL_NAME).expect("non-empty"),
+    vec![ToolDef::new(
+        TOOL_NAME,
         "Ask a person to write your staged edits to the real project. Until then edits are only proposed.",
         serde_json::json!({"type":"object","properties":{}}),
-    ))]
+    )]
 }
 
 /// What the model is told about a write-back, and the new base after one: `(is_error, text)`.
@@ -485,7 +480,7 @@ pub struct WriteBackTool<W, R, A, L> {
 }
 
 impl<W: WorkCopy, R: RealTree, A: Approver, L: Ledger> ToolHost for WriteBackTool<W, R, A, L> {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
+    fn definitions(&self) -> Vec<ToolDef> {
         tool_definitions(self.mode, self.policy)
     }
 
@@ -535,7 +530,7 @@ pub struct RecordedWriteBackTool<W, R, A, L> {
 impl<W: WorkCopy, R: RealTree, A: Approver, L: Ledger> ToolHost
     for RecordedWriteBackTool<W, R, A, L>
 {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
+    fn definitions(&self) -> Vec<ToolDef> {
         tool_definitions(self.mode, self.policy)
     }
 

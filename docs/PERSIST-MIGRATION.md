@@ -118,5 +118,5 @@ Nothing was removed: `FileStore` and `FileInbox` stay. Slice 4 (the `Journal` in
 | Tests, a single process | `MemoryStore` / `MemoryInbox` |
 
 Remove `FileStore`/`FileInbox` only when a PersistAnt blob backend offers `Machine` durability **and** the PM rules it. The first
-half is met for Unix (PersistAnt `fs-durable`, 0.29.2); nothing is offered on Windows, so the ruling has to say what a Windows host
-uses.
+half is met for Unix (PersistAnt `fs-durable`, 0.29.2); nothing is offered on Windows. PM ruling, 2026-12-14 (not a CireSnave
+ruling): keep `FileStore`/`FileInbox` until PersistAnt has `Machine` durability on Windows too.

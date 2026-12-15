@@ -1,28 +1,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! `RunConfig` and `Run` are our own types: the settings reach the model request, the budget is enforced, and the run handle
 //! reports its history, all without this file naming a rig-agent type.
-use std::sync::Arc;
 
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use agent_loop::{Driver, End, MemoryStore, Model, RunConfig, ToolHost, ToolOutcome};
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
-use rig_core::error::ProviderError;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 #[derive(Clone)]
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 
 struct NoTools;
 impl ToolHost for NoTools {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
+    fn definitions(&self) -> Vec<ToolDef> {
         vec![]
     }
     async fn call(&mut self, _: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {

@@ -7,11 +7,9 @@ use rig_agent::run::{
     AgentRun, AgentRunStep, PendingToolCall, RequestPatch, RunSpec, StreamedTurnAssembler,
     StreamedTurnEvent, prepare_request,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
+use rig_core::completion::CompletionRequest;
 use rig_core::conversation::{Aside, Author};
-use rig_core::error::ProviderError;
 use rig_core::message::Message;
-use rig_core::streaming::CompletionStream;
 use rig_core::tool::{ToolErrorKind, ToolExecutionError, ToolOutput, ToolResult};
 use sha2::{Digest, Sha256};
 
@@ -20,26 +18,28 @@ use crate::control::RunControl;
 use crate::events::{Event, EventSink};
 use crate::hook::{Hook, ModelDecision, StopReason, ToolCall, ToolDecision};
 use crate::inbox::Inbox;
+use crate::model::{ModelError, ModelRequest, ModelStream};
 use crate::run::{Run, RunConfig};
 use crate::store::{SessionStore, StoreError};
+use crate::tooldef::{Capabilities, ToolDef};
 
 /// Kind of the host record that carries an injected message inside the saved run.
 const INJECT_KIND: &str = "host.inject";
 
 /// The B|C seam: open a streamed completion for a request.
 pub trait Model {
-    fn capabilities(&self) -> ProviderCapabilities;
+    fn capabilities(&self) -> Capabilities;
     fn stream(
         &self,
-        request: CompletionRequest,
-    ) -> impl Future<Output = Result<CompletionStream, ProviderError>>;
+        request: ModelRequest,
+    ) -> impl Future<Output = Result<ModelStream, ModelError>>;
 }
 
 pub use crate::hook::ToolOutcome;
 
 /// The C|D seam: the tools offered to the model, and running one call.
 pub trait ToolHost {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>>;
+    fn definitions(&self) -> Vec<ToolDef>;
     /// Run one call. `id` is the provider's tool-call id (the key an idempotency journal will use).
     fn call(
         &mut self,
@@ -292,10 +292,11 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
         ask.push_str(&format!("Excerpt (JSON messages):\n{excerpt}"));
         let stream = self
             .model
-            .stream(CompletionRequest::new(Message::user(ask)))
+            .stream(ModelRequest(CompletionRequest::new(Message::user(ask))))
             .await
             .map_err(|e| rerr("summary stream open", &e))?;
         let response = stream
+            .0
             .finish()
             .await
             .map_err(|e| rerr("summary finish", &e))?;
@@ -325,10 +326,12 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
         };
         let mut all = history;
         all.push(prompt.clone());
-        let Some(mut shaped) = policy.shape(&all) else {
+        let ours: Vec<_> = all.iter().cloned().map(crate::message::Message).collect();
+        let Some(shaped) = policy.shape(&ours) else {
             all.pop();
             return Ok((all, prompt, patch));
         };
+        let mut shaped: Vec<Arc<Message>> = shaped.into_iter().map(|m| m.0).collect();
         match shaped.last() {
             Some(last) if Arc::ptr_eq(last, &prompt) || **last == *prompt => {}
             _ => {
@@ -493,13 +496,20 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                         self.shape_context(history, prompt, patch)?
                     };
                     self.emit(Event::ModelCall { turn: turn as u64 });
-                    let caps = self.model.capabilities();
+                    let caps = self.model.capabilities().to_engine();
+                    let tools = self
+                        .tools
+                        .definitions()
+                        .into_iter()
+                        .map(ToolDef::into_engine)
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|e| rerr("tool definition", &e))?;
                     let prepared = prepare_request(
                         &self.spec,
                         &caps,
                         prompt,
                         &history,
-                        self.tools.definitions(),
+                        tools,
                         run.output_tool_name(),
                         patch.as_ref(),
                     )
@@ -509,9 +519,10 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                     let request = prepared.request;
                     let mut stream = self
                         .model
-                        .stream(request)
+                        .stream(ModelRequest(request))
                         .await
-                        .map_err(|e| rerr("stream open", &e))?;
+                        .map_err(|e| rerr("stream open", &e))?
+                        .0;
                     let mut assembler = StreamedTurnAssembler::new(policy);
                     while let Some(item) = stream.next().await {
                         let item = item.map_err(|e| rerr("stream", &e))?;

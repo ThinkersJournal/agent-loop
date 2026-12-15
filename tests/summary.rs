@@ -1,38 +1,34 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Summarising dropped turns: a separate model call replaces what the cut leaves out, it is cached and refreshed only when
 //! `every` messages have newly fallen out, the run's own history stays whole, and a failed summary stops the drive.
-use std::sync::Arc;
 
+use agent_loop::{Capabilities, ModelError, ModelRequest, ModelStream, ToolDef};
 use agent_loop::{
     Driver, DriverError, End, Event, EventLog, Hook, MemoryStore, Model, ModelDecision, Summarise,
     SummaryCache, ToolHost, ToolOutcome,
 };
-use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
-use rig_core::error::ProviderError;
-use rig_core::message::ToolName;
-use rig_core::streaming::CompletionStream;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
 
 #[derive(Clone)]
 struct Mock(MockCompletionModel);
 impl Model for Mock {
-    fn capabilities(&self) -> ProviderCapabilities {
-        self.0.capabilities().completion
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
     }
-    async fn stream(&self, r: CompletionRequest) -> Result<CompletionStream, ProviderError> {
-        self.0.stream(r)
+    async fn stream(&self, r: ModelRequest) -> Result<ModelStream, ModelError> {
+        Ok(ModelStream::from_rig(self.0.stream(r.into_rig())?))
     }
 }
 
 #[derive(Default)]
 struct Step(usize);
 impl ToolHost for Step {
-    fn definitions(&self) -> Vec<Arc<ToolDefinition>> {
-        vec![Arc::new(ToolDefinition::new(
-            ToolName::new("step").unwrap(),
+    fn definitions(&self) -> Vec<ToolDef> {
+        vec![ToolDef::new(
+            "step",
             "step",
             serde_json::json!({"type":"object","properties":{}}),
-        ))]
+        )]
     }
     async fn call(&mut self, _: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {
         self.0 += 1;
