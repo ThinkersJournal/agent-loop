@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0] — **BREAKING**: `persistant` 0.29.2; records can survive a power cut on Unix; the summary can be kept across a resume
+
+New behind the `persistant` feature: `RegistryBlobs` (`KeyedBlobs` over a PersistAnt registry handle the host opened) and
+`durable_records_needs()` (the blob operations used by `RecordLog`, `BlobStore` and `BlobInbox`, at `Durability::Machine`).
+PersistAnt's `fs-durable` meets them, on Unix only, at its tested scope (ext4 in a Hyper-V guest); Windows is offered nothing.
+`persistant` moves from 0.28.5 to 0.29.2 (with its `registry` feature), which a host that passes a `persistant::blocking::Store`
+to `PersistBlobs` has to match. Verified by `tests/records.rs`; the power cuts themselves are PersistAnt's, not run here.
+
+New: `Driver::summary_cache` and `Driver::restore_summary` (`SummaryCache`) let a host keep the summariser's summary beside
+the session, so a resumed drive does not write it again. A cache whose messages are no longer the start of the transcript, or
+that reaches past the cut, is dropped and the summary is written again (`tests/summary.rs`).
+
 ## [0.4.0] — **BREAKING**: rig-agent and rig-core 0.47.2; saved runs from rig 0.46 no longer load
 
 `rig-agent` and `rig-core` move from 0.46.0 to 0.47.2 (CireSnave's standing rule: newest dependencies), with the rest of `Cargo.lock` refreshed. rig 0.47 changed the saved-run format from 5 to 7 and refuses other formats by name, so a snapshot written before this change fails `Driver::open` with `DriverError::Snapshot` ("resume refused: the run is format 5, this rig reads format 7"): finish or discard in-flight runs before upgrading. `src/driver.rs` follows rig's new API: `prepare_request` takes the prompt and returns the whole `CompletionRequest` (`PreparedRequest::request`), and host records are read with `AgentRun::entries()` filtered by kind. Verified: `cargo test --all-features` (every binary `ok`, 0 failed), `cargo clippy --all-features --all-targets -- -D warnings` and `cargo fmt --check` clean. Still fake-only: nothing here ran against a real model provider.

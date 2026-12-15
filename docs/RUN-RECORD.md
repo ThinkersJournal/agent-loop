@@ -101,6 +101,14 @@ survives a power cut; it promises a damaged one is **noticed**. A resumed sessio
 `ResumeFacts` (§6) carries `torn` and `gaps`, so the host can tell the person. This is revisited when PersistAnt has a `Machine`
 durability blob backend (the PM is asking the PersistAnt lane to log that as a gap row).
 
+**Update (ROADMAP R3): survive, on Unix.** PersistAnt's `fs-durable` declares `Machine` for the blob operations used here.
+`durable_records_needs()` asks for it and `RegistryBlobs` is `KeyedBlobs` over the handle the host opened; the root directory must
+already exist durably. A call that **returned successfully** survives a power cut at PersistAnt's tested scope (ext4 in a Hyper-V
+guest; `create_exclusive` and `delete` each 3 of 3 cuts). A call that returned an error may still have landed and is not promised
+durable; a retried `save_journal` that finds its own text already there reports success without syncing again. NTFS, macOS, host
+power loss and the disk's cache are unverified. agent-loop has not cut power itself: the claim is PersistAnt's matrix. Everything
+above about `fs` still holds for a host that opens `fs`.
+
 ## 5. A finding that goes beyond this task: `FileStore` and `FileInbox`
 
 The standing rule is that persistence goes through PersistAnt and a project does not keep a private backend. This crate already does:

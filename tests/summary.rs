@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use agent_loop::{
-    Driver, DriverError, End, Event, EventLog, MemoryStore, Model, Summarise, ToolHost, ToolOutcome,
+    Driver, DriverError, End, Event, EventLog, Hook, MemoryStore, Model, ModelDecision, Summarise,
+    SummaryCache, ToolHost, ToolOutcome,
 };
 use rig_core::completion::{CompletionRequest, ProviderCapabilities, ToolDefinition};
 use rig_core::error::ProviderError;
@@ -180,4 +181,118 @@ async fn a_summary_with_no_text_stops_the_drive_before_the_call_is_made() {
         "{err}"
     );
     assert_eq!(requests(&m).len(), 3, "calls 1, 2 and the summary only");
+}
+
+/// Stops before the fourth model call, after the first summary was made (before the third).
+struct StopAtFourth(usize);
+impl Hook for StopAtFourth {
+    fn before_model(&mut self, _: u64) -> ModelDecision {
+        self.0 += 1;
+        if self.0 == 4 {
+            ModelDecision::Stop("enough".into())
+        } else {
+            ModelDecision::Continue
+        }
+    }
+}
+
+const CFG: Summarise = Summarise {
+    head: 1,
+    tail: 2,
+    every: 10,
+};
+
+/// A session stopped after one summary: its store and the saved summary (through JSON, as a host would keep it).
+async fn stopped(prompt: &str, first: &str) -> (MemoryStore, SummaryCache) {
+    let m = Mock(MockCompletionModel::from_stream_turns([
+        tool("c1"),
+        tool("c2"),
+        text(first),
+        tool("c3"),
+    ]));
+    let mut d = Driver::new("s", m, Step::default(), MemoryStore::new(), spec());
+    d.set_summariser(CFG);
+    d.set_hook(StopAtFourth(0));
+    assert_eq!(d.summary_cache(), None);
+    let mut r = d.open(prompt, 8).unwrap();
+    assert_eq!(d.drive(&mut r).await.unwrap(), End::Stopped);
+    let json = serde_json::to_string(&d.summary_cache().unwrap()).unwrap();
+    (d.store, serde_json::from_str(&json).unwrap())
+}
+
+/// Resume with `cache`; returns the requests the resumed driver made.
+async fn resume(
+    store: MemoryStore,
+    cache: Option<SummaryCache>,
+    turns: Vec<Vec<E>>,
+) -> Vec<String> {
+    let m = Mock(MockCompletionModel::from_stream_turns(turns));
+    let mut d = Driver::new("s", m.clone(), Step::default(), store, spec());
+    d.set_summariser(CFG);
+    if let Some(c) = cache {
+        assert!(d.restore_summary(c));
+    }
+    let mut r = d.open("ignored", 8).unwrap();
+    assert_eq!(d.drive(&mut r).await.unwrap(), End::Done("done".into()));
+    requests(&m)
+}
+
+#[tokio::test]
+async fn a_restored_summary_is_used_without_writing_it_again() {
+    let (store, cache) = stopped("TASK-PROMPT", "SUMMARY-ONE").await;
+    let q = resume(store, Some(cache), vec![text("done")]).await;
+    assert_eq!(q.len(), 1);
+    assert!(
+        q[0].contains("SUMMARY-ONE") && !q[0].contains("RESULT-1"),
+        "{}",
+        q[0]
+    );
+
+    // Control: without the cache the resumed drive writes the summary again.
+    let (store, _) = stopped("TASK-PROMPT", "SUMMARY-ONE").await;
+    let q = resume(store, None, vec![text("SUMMARY-AGAIN"), text("done")]).await;
+    assert_eq!(q.len(), 2);
+    assert!(q[1].contains("SUMMARY-AGAIN"), "{}", q[1]);
+}
+
+#[tokio::test]
+async fn a_summary_of_a_different_transcript_is_not_used() {
+    let (_, foreign) = stopped("OTHER-TASK", "FOREIGN-SUMMARY").await;
+    let (store, _) = stopped("TASK-PROMPT", "SUMMARY-ONE").await;
+    let q = resume(
+        store,
+        Some(foreign),
+        vec![text("SUMMARY-AGAIN"), text("done")],
+    )
+    .await;
+    assert_eq!(q.len(), 2, "it is written again");
+    assert!(q.iter().all(|r| !r.contains("FOREIGN-SUMMARY")));
+}
+
+#[tokio::test]
+async fn a_summary_that_covers_more_than_the_run_holds_is_not_used() {
+    let (store, cache) = stopped("TASK-PROMPT", "SUMMARY-ONE").await;
+    let mut v = serde_json::to_value(cache).unwrap();
+    v["covered"] = serde_json::json!(999);
+    let cache = serde_json::from_value(v).unwrap();
+    let q = resume(
+        store,
+        Some(cache),
+        vec![text("SUMMARY-AGAIN"), text("done")],
+    )
+    .await;
+    assert_eq!(q.len(), 2);
+}
+
+#[tokio::test]
+async fn restore_without_a_summariser_is_refused() {
+    let (_, cache) = stopped("TASK-PROMPT", "SUMMARY-ONE").await;
+    let mut d = Driver::new(
+        "s",
+        Mock(MockCompletionModel::from_stream_turns([text("x")])),
+        Step::default(),
+        MemoryStore::new(),
+        spec(),
+    );
+    assert!(!d.restore_summary(cache));
 }
