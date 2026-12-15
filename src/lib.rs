@@ -48,7 +48,7 @@ pub use changeset::{
 pub use commandpolicy::{CommandPolicy, CommandPolicyError};
 pub use context::{ContextPolicy, KeepRecent, Summarise};
 pub use control::RunControl;
-pub use driver::{Driver, DriverError, End, Model, ToolHost, ToolOutcome};
+pub use driver::{Driver, DriverError, End, Model, SummaryCache, ToolHost, ToolOutcome};
 pub use events::{Activity, Event, EventLog, EventSink, Status, Step};
 pub use file::{FileInbox, FileStore};
 pub use hook::{Hook, ModelDecision, StopReason, ToolCall, ToolDecision};
@@ -61,7 +61,7 @@ pub use records::{
     Stored, WorkspaceRecord,
 };
 #[cfg(feature = "persistant")]
-pub use records::{PersistBlobs, records_needs};
+pub use records::{PersistBlobs, RegistryBlobs, durable_records_needs, records_needs};
 pub use run::{Run, RunConfig};
 pub use secretpolicy::{SecretPolicy, SecretPolicyError};
 pub use stagedwriteback::{

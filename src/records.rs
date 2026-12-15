@@ -322,7 +322,12 @@ mod persist {
     use std::num::NonZeroUsize;
     use std::sync::Arc;
 
+    use persistant::blob::BlobError;
     use persistant::blocking::Store;
+    use persistant::blocking::registry::{BlobHandle, KvHandle};
+    use persistant::capability::CapabilityId;
+    use persistant::capability::choose::Durability;
+    use persistant::capability::provider::ProviderNeeds;
     use persistant::{Error, Need, Needs};
 
     use super::{KeyedBlobs, RecordsError};
@@ -395,7 +400,83 @@ mod persist {
             self.0.delete(key).map_err(backend)
         }
     }
+
+    /// What a PersistAnt registry backend must declare for records, snapshots and inbox messages to **survive a power cut**:
+    /// read, write, list, exclusive create and delete at [`Durability::Machine`].
+    ///
+    /// The host passes this to `persistant::registry::providers`, opens the id the operator picks (`open_named`) and hands the
+    /// handle to [`RegistryBlobs`]. At PersistAnt 0.29.2 the one id offered is `fs-durable`, **Unix only**, and its claim is
+    /// scoped to what its power-cut rows prove (ext4 in a Hyper-V guest): NTFS, macOS, host power loss and the disk's own cache
+    /// are unverified, and on Windows nothing is offered. The root directory must already exist durably.
+    pub fn durable_records_needs() -> ProviderNeeds {
+        let ids = [
+            "blob.read",
+            "blob.write",
+            "blob.list",
+            "blob.create_exclusive",
+            "blob.delete",
+        ]
+        .map(|s| CapabilityId::new(s).expect("a literal capability id is well formed"));
+        ProviderNeeds::new(ids.to_vec(), Durability::Machine)
+    }
+
+    /// [`KeyedBlobs`] over the blob store of a PersistAnt registry handle the host opened by id. This crate names no backend:
+    /// what survives is what the opened one declares (see [`durable_records_needs`]).
+    #[derive(Clone)]
+    pub struct RegistryBlobs(Arc<KvHandle>);
+
+    impl RegistryBlobs {
+        /// Fails when the handle was opened without any `blob.*` need, so it has no blob store.
+        pub fn new(handle: KvHandle) -> Result<Self, RecordsError> {
+            if handle.blob().is_none() {
+                return Err(RecordsError::Backend(
+                    "the handle was opened without a blob store".into(),
+                ));
+            }
+            Ok(Self(Arc::new(handle)))
+        }
+
+        fn blob(&self) -> BlobHandle<'_> {
+            self.0.blob().expect("checked in new")
+        }
+    }
+
+    fn blob_backend(e: BlobError) -> RecordsError {
+        RecordsError::Backend(e.to_string())
+    }
+
+    impl KeyedBlobs for RegistryBlobs {
+        fn create_if_absent(&self, key: &str, bytes: Vec<u8>) -> Result<bool, RecordsError> {
+            self.blob()
+                .create_exclusive(key, bytes)
+                .map_err(blob_backend)
+        }
+
+        fn list(&self, prefix: &str) -> Result<Vec<String>, RecordsError> {
+            let mut keys = Vec::new();
+            let mut after: Option<String> = None;
+            loop {
+                let page = self
+                    .blob()
+                    .list(prefix, after.as_deref(), 1000)
+                    .map_err(blob_backend)?;
+                keys.extend(page.entries.into_iter().map(|e| e.key));
+                match page.next {
+                    Some(n) => after = Some(n),
+                    None => return Ok(keys),
+                }
+            }
+        }
+
+        fn read(&self, key: &str) -> Result<Option<Vec<u8>>, RecordsError> {
+            self.blob().read(key).map_err(blob_backend)
+        }
+
+        fn delete(&self, key: &str) -> Result<(), RecordsError> {
+            self.blob().delete(key).map_err(blob_backend)
+        }
+    }
 }
 
 #[cfg(feature = "persistant")]
-pub use persist::{PersistBlobs, records_needs};
+pub use persist::{PersistBlobs, RegistryBlobs, durable_records_needs, records_needs};

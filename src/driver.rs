@@ -13,6 +13,7 @@ use rig_core::error::ProviderError;
 use rig_core::message::Message;
 use rig_core::streaming::CompletionStream;
 use rig_core::tool::{ToolErrorKind, ToolExecutionError, ToolOutput, ToolResult};
+use sha2::{Digest, Sha256};
 
 use crate::context::{ContextPolicy, Summarise};
 use crate::control::RunControl;
@@ -90,6 +91,30 @@ fn rerr(what: &str, e: &dyn std::fmt::Display) -> DriverError {
 struct SummaryState {
     covered: usize,
     text: Option<String>,
+    /// Hash of the transcript up to `covered`, as it was when `text` was written.
+    digest: String,
+    /// Came from [`Driver::restore_summary`]: check it against the transcript before the first use.
+    restored: bool,
+}
+
+/// A driver's cached summary, for the host to keep beside the saved session and give back on resume
+/// ([`Driver::summary_cache`], [`Driver::restore_summary`]). It carries a hash of the messages it summarises.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SummaryCache {
+    covered: usize,
+    digest: String,
+    text: String,
+}
+
+/// `None` if the messages cannot be serialised.
+fn transcript_digest(msgs: &[Arc<Message>]) -> Option<String> {
+    let json = serde_json::to_vec(msgs).ok()?;
+    Some(
+        Sha256::digest(&json)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+    )
 }
 
 /// Runs one session over our three traits.
@@ -147,11 +172,39 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
     /// its result). The summary is a separate model call, made through this driver's [`Model`] with no tools, and is cached: it
     /// is refreshed (the old summary plus the newly dropped messages) only when `every` or more messages have newly fallen out.
     /// Between refreshes the not-yet-summarised messages are sent as they are. The run's own history is never shortened, and the
-    /// summary is not saved with it: a resumed drive writes it again, once. A failed summary call is a drive error, the request
-    /// is not sent without it. Replaces any [`ContextPolicy`] (and a policy replaces this).
+    /// summary is not saved with it: a resumed drive writes it again, once, unless the host kept it
+    /// ([`Self::summary_cache`]) and gives it back ([`Self::restore_summary`]). A failed summary call is a drive error, the
+    /// request is not sent without it. Replaces any [`ContextPolicy`] (and a policy replaces this).
     pub fn set_summariser(&mut self, cfg: Summarise) {
         self.summary = Some((cfg, SummaryState::default()));
         self.context = None;
+    }
+
+    /// The summary made so far, to save beside the session. `None` before the first summary, or with no summariser.
+    pub fn summary_cache(&self) -> Option<SummaryCache> {
+        let (_, state) = self.summary.as_ref()?;
+        Some(SummaryCache {
+            covered: state.covered,
+            digest: state.digest.clone(),
+            text: state.text.clone()?,
+        })
+    }
+
+    /// Give back a saved summary, after [`Self::set_summariser`] and before [`Self::drive`]. Returns `false`, and keeps
+    /// nothing, when no summariser is set. It is used only if the run's transcript still starts with the messages it
+    /// summarised and the cut has not moved behind them; otherwise it is dropped and the summary is written again. The hash
+    /// is not authentication: keep the cache where only the host writes, as the text goes to the model as it is.
+    pub fn restore_summary(&mut self, cache: SummaryCache) -> bool {
+        let Some((_, state)) = &mut self.summary else {
+            return false;
+        };
+        *state = SummaryState {
+            covered: cache.covered,
+            text: Some(cache.text),
+            digest: cache.digest,
+            restored: true,
+        };
+        true
     }
 
     /// The summarising counterpart of [`Self::shape_context`]; emits `Compacted` and the summary call's `Usage`.
@@ -174,6 +227,17 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
             all.pop();
             return Ok((all, prompt, patch));
         }
+        if state.restored {
+            let fits = state.covered >= cfg.head
+                && state.covered <= start
+                && transcript_digest(&all[..state.covered]).as_ref() == Some(&state.digest);
+            if fits {
+                state.restored = false;
+            } else {
+                state = SummaryState::default();
+            }
+            self.summary = Some((cfg, state.clone()));
+        }
         if state.text.is_none() || start.saturating_sub(state.covered) >= cfg.every.max(1) {
             let from = state.covered.max(cfg.head);
             let text = self
@@ -182,6 +246,9 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
             state = SummaryState {
                 covered: start,
                 text: Some(text),
+                digest: transcript_digest(&all[..start])
+                    .ok_or_else(|| DriverError::Run("summariser: unserialisable".into()))?,
+                restored: false,
             };
             self.summary = Some((cfg, state.clone()));
         }

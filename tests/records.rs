@@ -334,3 +334,113 @@ mod persist {
         ));
     }
 }
+
+#[cfg(feature = "persistant")]
+mod registry_backed {
+    use super::*;
+    use agent_loop::{
+        BlobInbox, BlobStore, Inbox, RegistryBlobs, SessionStore, durable_records_needs,
+    };
+    use persistant::blocking::registry::{self, KvHandle};
+    use persistant::capability::CapabilityId;
+    use persistant::capability::choose::Durability;
+    use persistant::capability::provider::ProviderNeeds;
+    use persistant::registry::Endpoint;
+
+    fn process_needs() -> ProviderNeeds {
+        let ids = [
+            "blob.read",
+            "blob.write",
+            "blob.list",
+            "blob.create_exclusive",
+            "blob.delete",
+        ]
+        .map(|s| CapabilityId::new(s).unwrap());
+        ProviderNeeds::new(ids.to_vec(), Durability::Process)
+    }
+
+    fn open(id: &str, root: &std::path::Path, needs: &ProviderNeeds) -> KvHandle {
+        registry::open_named(id, &Endpoint::path(root), needs).expect("open")
+    }
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "agent-loop-registry-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    /// Records, snapshots and messages written through the adapter are read back by a second opening of the same directory.
+    fn round_trip(id: &str, needs: &ProviderNeeds, name: &str) {
+        let root = temp(name);
+        let blobs = || RegistryBlobs::new(open(id, &root.join("store"), needs)).unwrap();
+        {
+            let log = RecordLog::new(blobs());
+            assert_eq!(log.append_record("s", &opened()).unwrap(), 1);
+            assert_eq!(log.append_record("s", &intent("h")).unwrap(), 2);
+            let mut snaps = BlobStore::new(blobs());
+            assert_eq!(snaps.save("s", 0, "one").unwrap(), 1);
+            assert_eq!(snaps.save("s", 1, "two").unwrap(), 2);
+            assert_eq!(snaps.save("s", 2, "three").unwrap(), 3);
+            assert_eq!(BlobInbox::new(blobs()).append("s", "hello").unwrap(), 1);
+            // Control: a taken key is refused and keeps its first value.
+            let b = blobs();
+            assert!(b.create_if_absent("records/x/1", b"v".to_vec()).unwrap());
+            assert!(!b.create_if_absent("records/x/1", b"w".to_vec()).unwrap());
+            assert_eq!(b.read("records/x/1").unwrap(), Some(b"v".to_vec()));
+            b.delete("records/x/1").unwrap();
+            b.delete("records/x/1").unwrap();
+            assert_eq!(b.read("records/x/1").unwrap(), None);
+        }
+        let facts = RecordLog::new(blobs()).resume_facts("s").unwrap();
+        assert!(facts.is_intact());
+        assert_eq!(facts.unfinished, Some(intent("h")));
+        assert_eq!(
+            BlobStore::new(blobs()).load("s").unwrap(),
+            Some((3, "three".to_string()))
+        );
+        assert_eq!(
+            BlobInbox::new(blobs()).pending("s").unwrap()[0].text,
+            "hello"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_adapter_round_trips_over_fs_on_every_platform() {
+        round_trip("fs", &process_needs(), "fs");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn on_unix_only_fs_durable_meets_the_durable_needs_and_round_trips() {
+        let ids: Vec<_> = registry::providers(&durable_records_needs())
+            .unwrap()
+            .iter()
+            .map(|l| l.id)
+            .collect();
+        assert_eq!(ids, ["fs-durable"]);
+        round_trip("fs-durable", &durable_records_needs(), "durable");
+        // Control: plain `fs` is refused for the same needs.
+        let root = temp("refused");
+        assert!(
+            registry::open_named("fs", &Endpoint::path(&root), &durable_records_needs()).is_err()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn off_unix_nothing_meets_the_durable_needs() {
+        let offered = registry::providers(&durable_records_needs()).map(|l| l.len());
+        assert_eq!(offered.unwrap_or(0), 0);
+        // Control: the same capabilities are offered at Process.
+        assert!(!registry::providers(&process_needs()).unwrap().is_empty());
+    }
+}
