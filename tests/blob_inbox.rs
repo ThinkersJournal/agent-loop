@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! `BlobInbox`: the `FileInbox` behaviour (order, acknowledgement, ids never reused, prune) as one suite run against both, plus what is
-//! new here: a damaged message is skipped and listed, a damaged marker does not acknowledge, and (with the `persistant` feature) the
+//! `BlobInbox`: the `FileInbox` behaviour (order, acknowledgement, ids never reused, prune) as a shared suite, plus what is
+//! also tested here: a damaged message is skipped and listed, a damaged marker does not acknowledge, and (with the `persistant` feature) the
 //! same over a real `fs` store.
-use agent_loop::{BlobInbox, FileInbox, Inbox, InboxError, KeyedBlobs, MemoryBlobs};
+use agent_loop::{BlobInbox, Inbox, InboxError, KeyedBlobs, MemoryBlobs};
 
 /// The behaviour every inbox must have. `reopen` makes a second instance over the same storage (a restart).
 fn shared_suite<I: Inbox>(open: &dyn Fn() -> I) {
@@ -36,14 +36,6 @@ fn shared_suite<I: Inbox>(open: &dyn Fn() -> I) {
     assert!(c > b, "{c} after {b}");
     assert_eq!(again.pending("s").unwrap().len(), 1);
     assert!(matches!(again.append("", "x"), Err(InboxError::Backend(_))));
-}
-
-#[test]
-fn file_inbox_passes_the_shared_suite() {
-    let p = std::env::temp_dir().join(format!("agent-loop-blobinbox-file-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&p);
-    shared_suite(&|| FileInbox::new(&p).unwrap());
-    let _ = std::fs::remove_dir_all(&p);
 }
 
 #[test]

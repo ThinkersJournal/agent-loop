@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::file::encode;
+use crate::names::encode;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RecordsError {
@@ -405,9 +405,10 @@ mod persist {
     /// read, write, list, exclusive create and delete at [`Durability::Machine`].
     ///
     /// The host passes this to `persistant::registry::providers`, opens the id the operator picks (`open_named`) and hands the
-    /// handle to [`RegistryBlobs`]. At PersistAnt 0.29.2 the one id offered is `fs-durable`, **Unix only**, and its claim is
-    /// scoped to what its power-cut rows prove (ext4 in a Hyper-V guest): NTFS, macOS, host power loss and the disk's own cache
-    /// are unverified, and on Windows nothing is offered. The root directory must already exist durably.
+    /// handle to [`RegistryBlobs`]. At PersistAnt 0.29.6 the one id offered is `fs-durable`, on Unix and Windows, and its claim is
+    /// scoped to what its power-cut rows prove (ext4 in a Hyper-V guest; NTFS: 3 of 3 cuts held in 2 runs with a working control,
+    /// unflushed data lost 300 of 300). The effect of the flush alone on NTFS is not shown; host power loss, the disk's own
+    /// cache and ReFS are not covered. The root directory must already exist durably.
     pub fn durable_records_needs() -> ProviderNeeds {
         let ids = [
             "blob.read",

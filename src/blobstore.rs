@@ -15,9 +15,9 @@
 //! a PM ruling.
 //!
 //! **Durability is the backend's.** On PersistAnt `fs` that is `Process`, not `Machine`: a power cut can lose the newest snapshot.
-//! `FileStore` (which flushes with `sync_all` before publishing) stays for that case; see the note.
+//! To survive a power cut the host opens a backend that meets `durable_records_needs()` (PersistAnt `fs-durable`); see the note.
 
-use crate::file::encode;
+use crate::names::encode;
 use crate::records::{KeyedBlobs, RecordsError, open_value, seal};
 use crate::store::{SessionStore, StoreError};
 

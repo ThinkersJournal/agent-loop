@@ -417,9 +417,9 @@ mod registry_backed {
         round_trip("fs", &process_needs(), "fs");
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     #[test]
-    fn on_unix_only_fs_durable_meets_the_durable_needs_and_round_trips() {
+    fn only_fs_durable_meets_the_durable_needs_and_round_trips() {
         let ids: Vec<_> = registry::providers(&durable_records_needs())
             .unwrap()
             .iter()
@@ -433,14 +433,5 @@ mod registry_backed {
             registry::open_named("fs", &Endpoint::path(&root), &durable_records_needs()).is_err()
         );
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[cfg(not(unix))]
-    #[test]
-    fn off_unix_nothing_meets_the_durable_needs() {
-        let offered = registry::providers(&durable_records_needs()).map(|l| l.len());
-        assert_eq!(offered.unwrap_or(0), 0);
-        // Control: the same capabilities are offered at Process.
-        assert!(!registry::providers(&process_needs()).unwrap().is_empty());
     }
 }

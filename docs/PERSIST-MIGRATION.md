@@ -113,10 +113,7 @@ Nothing was removed: `FileStore` and `FileInbox` stay. Slice 4 (the `Journal` in
 | Need | Use |
 |---|---|
 | Default, PersistAnt-backed, `Process` durability (a crash loses at most the newest value; damage is detected by hash) | `BlobStore` / `BlobInbox` over `PersistBlobs` (feature `persistant`), or any `KeyedBlobs` |
-| A power cut must not lose the newest snapshot or message, on Unix | `BlobStore` / `BlobInbox` over `RegistryBlobs`, opened with `durable_records_needs()` (PersistAnt `fs-durable`: power-cut tested on ext4 in a Hyper-V guest; NTFS, macOS, host power loss and the disk cache unverified) |
-| The same, off Unix | `FileStore` / `FileInbox` (`sync_all` before publishing; not power-cut tested) |
+| A power cut must not lose the newest snapshot or message, on Unix or Windows | `BlobStore` / `BlobInbox` over `RegistryBlobs`, opened with `durable_records_needs()` (PersistAnt 0.29.6 `fs-durable`: power-cut tested on ext4 in a Hyper-V guest and on NTFS, 3 of 3 cuts in 2 runs with a working control, unflushed data lost 300 of 300; the flush's own effect on NTFS is not shown; host power loss, the disk cache and ReFS are not covered; macOS is unverified) |
 | Tests, a single process | `MemoryStore` / `MemoryInbox` |
 
-Remove `FileStore`/`FileInbox` only when a PersistAnt blob backend offers `Machine` durability **and** the PM rules it. The first
-half is met for Unix (PersistAnt `fs-durable`, 0.29.2); nothing is offered on Windows. PM ruling, 2026-12-14 (not a CireSnave
-ruling): keep `FileStore`/`FileInbox` until PersistAnt has `Machine` durability on Windows too.
+**Done (S3):** `FileStore` and `FileInbox` are removed. The condition was a backend with `Machine` durability on Windows and a PM ruling; PersistAnt 0.29.6 offers `fs-durable` on Windows and the PM agreed on 2026-12-15. The limits above stay stated: they are PersistAnt's measurements, not ours.
