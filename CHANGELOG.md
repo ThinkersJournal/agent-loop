@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.1] — CI
+
+The `deny` job runs cargo-deny from the checksummed release binary of CodeRipper's composite action (cargo-deny 0.20.2, SHA-256 checked, no Docker Hub pull, which throttles) instead of the EmbarkStudios Docker image. The job name, the checks and `deny.toml` are unchanged.
+
+— lane: coderipper
+
 ## [0.7.0] — **BREAKING**: `FileStore` and `FileInbox` removed; persistant 0.29.6
 
 `FileStore` and `FileInbox` (`src/file.rs`) are removed, and the crate root no longer exports them. Use `BlobStore` and `BlobInbox` over `RegistryBlobs` opened with `durable_records_needs()` (PersistAnt 0.29.6 `fs-durable`, now offered on Unix and Windows), or over `PersistBlobs` or any `KeyedBlobs`. The `persistant` dependency moves to 0.29.6. Documented limits, as PersistAnt measured them: an NTFS power cut held 3 of 3 cuts in 2 runs with a working control (unflushed data lost 300 of 300); the flush's own effect on NTFS is not shown; host power loss, the disk's cache and ReFS are not covered. Tests: the file-specific tests in `tests/file.rs` are gone (the blob suites in `tests/blob_store.rs` and `tests/blob_inbox.rs` cover the same store and inbox behaviour); the driver resume test is now `tests/blob_driver.rs`, over `MemoryBlobs`.
