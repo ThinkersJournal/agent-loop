@@ -240,3 +240,18 @@ fn the_opened_line_must_name_the_mode_asked_for() {
         Err(SessionError::Transport(_))
     ));
 }
+
+#[test]
+fn the_opened_line_may_spell_copy_back_either_way() {
+    for w in ["copy-back", "copy"] {
+        let opened = format!(r#"{{"op":"opened","workspace":"{w}","root":"C:\\p"}}"#);
+        assert_eq!(
+            expect_opened(&mut Fake::new(&[&opened]), WorkspaceMode::CopyBack),
+            Ok(())
+        );
+        assert!(matches!(
+            expect_opened(&mut Fake::new(&[&opened]), WorkspaceMode::Bind),
+            Err(SessionError::Protocol(_))
+        ));
+    }
+}

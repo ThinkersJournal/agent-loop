@@ -1127,9 +1127,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "persistant"
-version = "0.29.6"
+version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2e4e553910d84fc2549f6a5d95d98864b57ca9c7fd8a3d87307a1590d5b0bf4"
+checksum = "8ebfdf176f37844314695dd4213d77f81421a2f902f1b40be2fa68373a0ab6e0"
 dependencies = [
  "futures-util",
  "opendal",
@@ -1145,18 +1145,18 @@ dependencies = [
 
 [[package]]
 name = "persistant-blob"
-version = "0.29.6"
+version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ccc8bc0aed06d6261ed8d5c196462f88d61d88064358b4d542c6f34c97e53115"
+checksum = "1a5d0909df3d32e258747268316a00c6be7c95d34937bbb82e613f071d8208d4"
 dependencies = [
  "persistant-core",
 ]
 
 [[package]]
 name = "persistant-core"
-version = "0.29.6"
+version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa1211826fcc59b36b6c982dc14216b2bb5637c59356dd306a1855efd3d71f8"
+checksum = "1e1fe6e112c145ccd85dde92f55cbb00693e330c0793c8e46d5eacf0c11aea33"
 dependencies = [
  "capant",
  "windows-sys 0.101.0",
@@ -1164,9 +1164,9 @@ dependencies = [
 
 [[package]]
 name = "persistant-kv"
-version = "0.29.6"
+version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b205a39bb89c02acb249f8d772938a4db0479e931675acbfbdd832671f4b86c6"
+checksum = "8c3a6af9b5351e25cf59bfc1342f6023a9073cd9b3a709f8f5ae091cd41c7e0f"
 dependencies = [
  "persistant-blob",
  "persistant-core",
@@ -1177,9 +1177,9 @@ dependencies = [
 
 [[package]]
 name = "persistant-opendal"
-version = "0.29.6"
+version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b908919d5b2bb43339796d41889e7e75ddd5d643ef54e7755bac8c64764c792c"
+checksum = "469a9e7a92b7203b0553e73f1f7a8ffd890bc7c3e6c6b90af6e7d78a3de242c9"
 dependencies = [
  "futures-util",
  "opendal",
@@ -1190,9 +1190,9 @@ dependencies = [
 
 [[package]]
 name = "persistant-relational"
-version = "0.29.6"
+version = "0.30.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4573c29bd2dde95b28f8a5968ec6694cb024f2c5f52f6b05605f207be70d865"
+checksum = "8c97c52cdb5c9312588e7902f2f750b156fcb5ac76acec292aa37bc872ce1225"
 dependencies = [
  "persistant-core",
 ]
