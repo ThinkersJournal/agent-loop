@@ -143,7 +143,10 @@ pub fn expect_opened<L: Lines>(lines: &mut L, mode: WorkspaceMode) -> Result<(),
     expect_op(&v, "opened")?;
     // A real `spawn` says "copy-back"; SESSION-PLAN says "copy". Its parser takes both, so do we.
     let (want, ok) = match mode {
-        WorkspaceMode::CopyBack => ("copy-back", v["workspace"] == "copy-back" || v["workspace"] == "copy"),
+        WorkspaceMode::CopyBack => (
+            "copy-back",
+            v["workspace"] == "copy-back" || v["workspace"] == "copy",
+        ),
         WorkspaceMode::Bind => ("bind", v["workspace"] == "bind"),
     };
     if ok {
