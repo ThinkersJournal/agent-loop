@@ -1,5 +1,7 @@
 # Mutation ledger
 
+**Method of the table below: hand-picked, not a `cargo mutants` run.** 16 mutants are not a mutation run of the crate. The `cargo mutants` section further down is the run, file by file (jobs 1, cargo-mutants' own copy of the tree and target directory, through `tools/build-slot.py`), with caught, missed, unviable and timeout counts by name; it is filled in as each file finishes and says so for files not yet run.
+
 What this is: hand-picked single-site mutants, each applied to a copy of one source file, run against the tests named, then the file is restored from a backup (never `git checkout`). A mutant is **caught** when at least one named test fails with the mutation applied and the crate still compiles; **survived** when all named test binaries pass. Not exhaustive: one or a few mutants per file, chosen by what would hurt most if it silently broke. A caught row proves those tests react to that line; it does not prove the file is fully tested.
 
 Method per row: the anchor text occurs exactly once in the file (the script refuses otherwise, so a mutation that never applied cannot read as "caught"); `cargo test -j 1` through `tools/build-slot.py`; a separate `CARGO_TARGET_DIR` (`jobs` and `target-dir` below). Positive control: every row that failed names the tests that failed, so the mutation took effect and the harness reads failures.
