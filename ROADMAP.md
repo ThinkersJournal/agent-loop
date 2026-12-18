@@ -42,6 +42,7 @@ Ruled by CireSnave 2026-11-06 (board 373 Q2), verbatim: *"373: B1 and B2.  I'd l
 | X1 | Wrap `Model`/`ToolHost`/`ContextPolicy` so rig-core types stop leaking (`docs/WRAP.md`, option C) | done as wrappers over rig's values; a non-rig `Model` cannot build a `ModelStream` yet | `cargo test --test context --test tooldef` |
 | X2 | Persist the summary across a resume | done: the host keeps `Driver::summary_cache` and gives it back with `restore_summary`; a cache that no longer matches the transcript is dropped. A crash during a drive loses it (the summary is written again) | `cargo test --test summary` |
 | X3 | Architecture declaration (`[architecture]`, 21 components, 4 layers) | done | `docs/ARCHITECTURE.md`; the portfolio CI job (CodeRipper 0.47.5 ARC rules) |
+| X4 | `RunConfig::max_turns`: wire it or remove it (size S) | open | it does nothing: a run's limit is the `max_turns` argument of `Driver::open` (`tests/maxturns.rs`), and the field only reaches rig's request spec. A field that does nothing is a trap for the next reader (a fresh-eyes trial reader found it). **Recommendation: remove it** (Breaking, pre-1.0 minor): wiring it as a default needs `open` to take an optional limit, which is also a breaking signature change and a second place to set the same thing. Until then its rustdoc and the README say it does not limit a run. No behaviour change in the PR that adds this row (pm-ants TASK 2026-12-18) | `cargo test --test maxturns` |
 
 ## README headline claims
 
