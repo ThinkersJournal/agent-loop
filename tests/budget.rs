@@ -81,7 +81,7 @@ fn the_warn_boundary_and_unknown_spend() {
     assert!(matches!(p.check(&spent(80)), BudgetDecision::Warn(_)));
     assert!(matches!(p.check(&spent(99)), BudgetDecision::Warn(_)));
     assert!(matches!(p.check(&spent(100)), BudgetDecision::Stop(_)));
-    // Nothing ever reported is unknown, not zero and not over: it never stops a run.
+    // Nothing ever reported is unknown, not zero and not over: this policy alone does not stop on it.
     assert_eq!(p.check(&Spent::default()), BudgetDecision::Continue);
     // Input and output are summed.
     let both = Spent {
