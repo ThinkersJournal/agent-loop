@@ -238,3 +238,32 @@ async fn a_soft_stop_runs_the_wrap_up_with_reason_soft() {
         "before_model is not asked once a soft stop is taken"
     );
 }
+
+/// A hook that overrides nothing: every default must do nothing.
+struct Nothing;
+impl Hook for Nothing {}
+
+#[test]
+fn a_hook_that_overrides_nothing_allows_continues_and_keeps_the_outcome() {
+    let mut h = Nothing;
+    assert_eq!(h.before_model(1), ModelDecision::Continue);
+    assert_eq!(h.before_model(u64::MAX), ModelDecision::Continue);
+    let args = serde_json::json!({"x": 1});
+    let call = ToolCall {
+        id: "i",
+        name: "n",
+        args: &args,
+    };
+    assert_eq!(h.before_tool(call), ToolDecision::Allow);
+    assert_eq!(h.after_tool(call, &ToolOutcome::error("e")), None);
+    h.on_stop(&agent_loop::StopReason::Soft);
+}
+
+#[test]
+fn an_outcome_carries_its_text_and_whether_it_is_an_error() {
+    let ok = ToolOutcome::ok("fine");
+    assert_eq!((ok.text.as_str(), ok.is_error), ("fine", false));
+    let err = ToolOutcome::error(String::from("bad"));
+    assert_eq!((err.text.as_str(), err.is_error), ("bad", true));
+    assert_ne!(ok, err);
+}
