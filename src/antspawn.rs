@@ -237,9 +237,26 @@ impl<L: Lines> AntSpawnSession<L> {
             .map_err(|e| SessionError::Protocol(format!("not JSON ({e}): {line}")))
     }
 
-    /// Run a command in the session.
+    /// Run a command in the session, in the workspace root.
     pub fn exec(&mut self, cmd: &[String]) -> Result<ExecResult, SessionError> {
-        let v = self.call(json!({"op": "exec", "cmd": cmd}))?;
+        self.exec_in(cmd, None)
+    }
+
+    /// Run a command in the session, in `cwd` when given.
+    ///
+    /// AntSpawn takes `cwd` relative to the session workspace only: an absolute path, a drive
+    /// letter or `..` is refused, and that refusal comes back as an error. `None` means the
+    /// workspace root. This client does not check the path itself.
+    pub fn exec_in(
+        &mut self,
+        cmd: &[String],
+        cwd: Option<&str>,
+    ) -> Result<ExecResult, SessionError> {
+        let mut req = json!({"op": "exec", "cmd": cmd});
+        if let Some(c) = cwd {
+            req["cwd"] = json!(c);
+        }
+        let v = self.call(req)?;
         expect_op(&v, "exec")?;
         let b64 = |k: &str| -> Result<Vec<u8>, SessionError> {
             STANDARD
