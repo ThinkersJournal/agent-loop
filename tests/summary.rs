@@ -292,3 +292,47 @@ async fn restore_without_a_summariser_is_refused() {
     );
     assert!(!d.restore_summary(cache));
 }
+
+fn script() -> Mock {
+    // Four model calls and two summary calls, each reporting a total of 1 token.
+    Mock(MockCompletionModel::from_stream_turns([
+        tool("c1"),
+        tool("c2"),
+        text("SUMMARY-ONE"),
+        tool("c3"),
+        text("SUMMARY-TWO"),
+        text("done"),
+    ]))
+}
+
+fn capped(m: &Mock, cap: u64) -> Driver<Mock, Step, MemoryStore> {
+    let mut d = Driver::new("s", m.clone(), Step::default(), MemoryStore::new(), spec());
+    d.set_summariser(Summarise {
+        head: 1,
+        tail: 2,
+        every: 1,
+    });
+    d.set_budget(agent_loop::TokenCap::new(cap), agent_loop::Spent::default());
+    d
+}
+
+#[tokio::test]
+async fn summary_calls_count_toward_the_spend() {
+    let m = script();
+    let mut d = capped(&m, 100);
+    let mut r = d.open("TASK-PROMPT", 8).unwrap();
+    assert_eq!(d.drive(&mut r).await.unwrap(), End::Done("done".into()));
+    // 4 calls + 2 summaries, 1 token each.
+    assert_eq!(d.spent().unwrap().total(), Some(6));
+}
+
+#[tokio::test]
+async fn a_cap_is_reached_by_summary_calls_that_the_main_calls_alone_would_not_reach() {
+    // Before the fourth main call only three main calls (3 tokens) and one summary (1 token) have run: the cap
+    // of 4 is reached only if the summary call counts.
+    let m = script();
+    let mut d = capped(&m, 4);
+    let mut r = d.open("TASK-PROMPT", 8).unwrap();
+    assert_eq!(d.drive(&mut r).await.unwrap(), End::Stopped);
+    assert_eq!(requests(&m).len(), 4, "the fourth main call was not made");
+}

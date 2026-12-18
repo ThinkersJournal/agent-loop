@@ -287,8 +287,8 @@ struct RuleFake {
 
 fn cwd_allowed(cwd: &str) -> bool {
     let p = cwd.replace('\\', "/");
-    let drive = p.as_bytes().get(1) == Some(&b':');
-    !(p.starts_with('/') || drive || p.split('/').any(|c| c == ".."))
+    // Refused by AntSpawn: empty, absolute, any colon, `..` anywhere.
+    !(p.is_empty() || p.starts_with('/') || p.contains(':') || p.split('/').any(|c| c == ".."))
 }
 
 impl Lines for RuleFake {
@@ -298,7 +298,7 @@ impl Lines for RuleFake {
         let id = v["id"].as_u64().unwrap();
         self.reply = Some(match v["cwd"].as_str() {
             Some(c) if !cwd_allowed(c) => format!(
-                r#"{{"op":"error","id":{id},"message":"cwd must be relative to the workspace"}}"#
+                r#"{{"op":"error","id":{id},"message":"exec: cwd `x` must be relative to the workspace"}}"#
             ),
             _ => format!(
                 r#"{{"op":"exec","id":{id},"status":"exited","exit_code":0,"stdout":"","stderr":""}}"#
@@ -314,7 +314,9 @@ impl Lines for RuleFake {
 #[test]
 fn exec_in_surfaces_a_refused_cwd_and_does_not_retry_without_it() {
     for bad in [
+        "",
         "/etc",
+        "\\Windows",
         "C:\\Windows",
         "c:/x",
         "..",
@@ -331,7 +333,7 @@ fn exec_in_surfaces_a_refused_cwd_and_does_not_retry_without_it() {
         assert_eq!(
             s.exec_in(&["x".into()], Some(bad)),
             Err(SessionError::Refused(
-                "cwd must be relative to the workspace".into()
+                "exec: cwd `x` must be relative to the workspace".into()
             )),
             "{bad}"
         );
