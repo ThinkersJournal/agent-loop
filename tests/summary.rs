@@ -138,6 +138,26 @@ async fn dropped_turns_become_a_summary_that_is_refreshed_as_more_fall_out() {
         .filter(|e| matches!(e, Event::Compacted { .. }))
         .count();
     assert_eq!((usage, compacted), (6, 2));
+
+    // What each `Compacted` says: the messages left out after the kept head, and the length of what was sent
+    // (head, the summary, and the tail). Call 3 drops the first call and its result (2); call 4 drops 4 in all.
+    let sizes: Vec<Event> = ev
+        .into_iter()
+        .filter(|e| matches!(e, Event::Compacted { .. }))
+        .collect();
+    assert_eq!(
+        sizes,
+        [
+            Event::Compacted {
+                dropped: 2,
+                kept: 4
+            },
+            Event::Compacted {
+                dropped: 4,
+                kept: 4
+            }
+        ]
+    );
 }
 
 #[tokio::test]
