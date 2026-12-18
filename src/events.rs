@@ -39,6 +39,10 @@ pub enum Event {
         dropped: usize,
         kept: usize,
     },
+    /// A budget policy warned; the run goes on.
+    BudgetWarning {
+        reason: String,
+    },
     /// A soft stop was taken; the run is saved and resumable.
     Stopped,
     /// The run reached its final answer.
@@ -154,7 +158,7 @@ impl Status {
                     open: self.open_tools,
                 });
             }
-            Event::Compacted { .. } => {}
+            Event::Compacted { .. } | Event::BudgetWarning { .. } => {}
             Event::Stopped | Event::Finished => self.activity = Activity::Idle,
             Event::Error { .. } => self.activity = Activity::Failed,
         }

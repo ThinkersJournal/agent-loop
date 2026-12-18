@@ -16,6 +16,7 @@ mod antspawn;
 mod argtext;
 mod blobinbox;
 mod blobstore;
+mod budget;
 mod changeset;
 mod commandpolicy;
 mod context;
@@ -45,6 +46,7 @@ pub use antspawn::{
 };
 pub use blobinbox::BlobInbox;
 pub use blobstore::BlobStore;
+pub use budget::{BudgetDecision, BudgetPolicy, Spent, TokenCap};
 pub use changeset::{
     ApplyError, Change, ChangeSet, Conflict, FileStamp, Kind, Manifest, RealTree, Reason, WorkCopy,
     apply, diff, hash_bytes,
