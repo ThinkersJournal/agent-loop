@@ -5,7 +5,8 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use agent_loop::{
-    AntSpawnSession, Lines, SessionError, StagedFile, WorkspaceMode, expect_opened, staged_set_hash,
+    AntSpawnSession, Lines, SessionError, Staged, StagedFile, WorkspaceMode, expect_opened,
+    staged_set_hash,
 };
 use serde_json::Value;
 
@@ -352,4 +353,120 @@ fn exec_in_surfaces_a_refused_cwd_and_does_not_retry_without_it() {
     assert!(s.exec_in(&["x".into()], Some("sub/dir")).is_ok());
     assert!(s.exec_in(&["x".into()], None).is_ok());
     assert!(s.exec(&["x".into()]).is_ok());
+}
+
+#[test]
+fn a_session_error_says_which_kind_it_is() {
+    assert_eq!(
+        SessionError::Transport("pipe".into()).to_string(),
+        "spawn session transport: pipe"
+    );
+    assert_eq!(
+        SessionError::Refused("no".into()).to_string(),
+        "spawn session refused: no"
+    );
+    assert_eq!(
+        SessionError::Protocol("odd".into()).to_string(),
+        "spawn session protocol: odd"
+    );
+}
+
+#[test]
+fn a_staged_set_is_empty_only_when_it_adds_modifies_and_deletes_nothing() {
+    let file = StagedFile {
+        path: "a".into(),
+        size: 1,
+        sha256: H.into(),
+    };
+    let none = Staged {
+        added: vec![],
+        modified: vec![],
+        deleted: vec![],
+        later_step: vec!["x".into()],
+        refused: vec![],
+        set_hash: H.into(),
+    };
+    assert!(none.is_empty(), "later_step and refused do not count");
+    for staged in [
+        Staged {
+            added: vec![file.clone()],
+            ..none.clone()
+        },
+        Staged {
+            modified: vec![file.clone()],
+            ..none.clone()
+        },
+        Staged {
+            deleted: vec!["d".into()],
+            ..none.clone()
+        },
+    ] {
+        assert!(!staged.is_empty(), "{staged:?}");
+    }
+}
+
+#[test]
+fn a_reply_with_the_wrong_id_or_no_id_is_a_protocol_error_unless_it_is_an_unparseable_line_error() {
+    // An error that names another request's id is not ours.
+    let mut s = AntSpawnSession::new(
+        Fake::new(&[r#"{"op":"error","id":99,"message":"x"}"#]),
+        WorkspaceMode::CopyBack,
+    );
+    assert!(matches!(
+        s.exec(&["x".into()]),
+        Err(SessionError::Protocol(m)) if m.contains("is not the request id")
+    ));
+    // A non-error reply without an id is not ours either.
+    let mut s = AntSpawnSession::new(
+        Fake::new(&[r#"{"op":"exec","status":"exited","exit_code":0,"stdout":"","stderr":""}"#]),
+        WorkspaceMode::CopyBack,
+    );
+    assert!(matches!(
+        s.exec(&["x".into()]),
+        Err(SessionError::Protocol(m)) if m.contains("is not the request id")
+    ));
+}
+
+#[test]
+fn a_reply_to_the_wrong_operation_is_refused() {
+    let mut s = AntSpawnSession::new(
+        Fake::new(&[r#"{"op":"closed","id":1}"#]),
+        WorkspaceMode::CopyBack,
+    );
+    assert!(matches!(
+        s.exec(&["x".into()]),
+        Err(SessionError::Protocol(m)) if m.contains("expected op `exec`")
+    ));
+}
+
+#[test]
+fn a_set_hash_that_is_not_64_hex_digits_is_refused_for_that_reason() {
+    for bad in [
+        "g".repeat(64),
+        "ab".to_string(),
+        format!("{}z", "a".repeat(63)),
+    ] {
+        let reply = format!(
+            r#"{{"op":"changes","id":1,"set_hash":"{bad}","added":[],"modified":[],"deleted":[],"later_step":[],"refused":[]}}"#
+        );
+        let mut s = AntSpawnSession::new(Fake::new(&[&reply]), WorkspaceMode::CopyBack);
+        assert!(
+            matches!(s.changes(), Err(SessionError::Protocol(m)) if m.contains("is not 64 hex digits")),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn opening_a_session_with_a_spawn_that_does_not_exist_is_unmet() {
+    use agent_loop::{AntSpawnSandbox, Sandbox, SandboxError, Workspace};
+    let mut sb = AntSpawnSandbox::new("definitely-not-a-real-spawn-binary");
+    let w = Workspace {
+        root: ".".into(),
+        mode: WorkspaceMode::CopyBack,
+    };
+    assert!(matches!(
+        sb.open_session("s", &w),
+        Err(SandboxError::Unmet(m)) if m.contains("cannot start")
+    ));
 }

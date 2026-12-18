@@ -164,3 +164,15 @@ async fn journal_round_trips_errors_too() {
     assert_eq!(j2.call("i", "n", &serde_json::json!({})).await, out);
     assert_eq!(j2.hits(), 1);
 }
+
+#[tokio::test]
+async fn hits_counts_each_replayed_call_and_starts_at_zero() {
+    let mut j = Journal::new(Bank::default());
+    assert_eq!(j.hits(), 0);
+    let args = serde_json::json!({"cents": 5});
+    j.call("a", "charge", &args).await;
+    assert_eq!(j.hits(), 0, "a first call is not a hit");
+    j.call("a", "charge", &args).await;
+    j.call("a", "charge", &args).await;
+    assert_eq!(j.hits(), 2);
+}
