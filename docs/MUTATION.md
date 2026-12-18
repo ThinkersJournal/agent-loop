@@ -56,6 +56,14 @@ This is the mutation run, as opposed to the hand-picked rows above. One file per
 | `src/driver.rs` | 83 | 50 | 13 | 20 | 0 |
 | `src/context.rs` | 9 | 7 | 1 | 1 | 0 |
 | `src/control.rs` | 16 | 10 | 2 | 4 | 0 |
+| `src/store.rs` | 11 | 11 | 0 | 0 | 0 |
+| `src/inbox.rs` | 19 | 6 | 2 | 11 | 0 |
+| `src/hook.rs` | 5 | 0 | 0 | 5 | 0 |
+| `src/events.rs` | 12 | 10 | 1 | 1 | 0 |
+| `src/run.rs` | 10 | 10 | 0 | 0 | 0 |
+| `src/message.rs` | 13 | 5 | 0 | 8 | 0 |
+| `src/tooldef.rs` | 5 | 3 | 0 | 2 | 0 |
+| `src/names.rs` | 8 | 4 | 4 | 0 | 0 |
 
 ### Missed, by name, and what was done
 
@@ -92,11 +100,24 @@ This is the mutation run, as opposed to the hand-picked rows above. One file per
 
 Each missed mutant got a test: `src/networkpolicy.rs` tests for host validation and for empty allow/deny lists; `tests/pathpolicy.rs`, `tests/commandpolicy.rs` and `tests/workspace.rs` for error text, program names (`svn push` is not `git push`; path, case and `.exe`/`.cmd`/`.bat`/`.com` of the same program are) and assignment prefixes (`1A=x`, `a-b=x` and `=x` are not assignments). The unmutated code already behaved as these tests require; what was missing was a test that fails when the code does not.
 
+Third batch (`inbox`, `events`, `names`, 7 missed):
+
+- `src/inbox.rs:31:9: replace <impl std::fmt::Display for InboxError>::fmt -> std::fmt::Result with Ok(Default::default())`
+- `src/inbox.rs:71:16: replace += with *= in <impl Inbox for MemoryInbox>::append`
+- `src/events.rs:142:34: replace += with *= in Status::apply`
+- `src/names.rs:16:70: replace || with && in encode`
+- `src/names.rs:16:57: replace || with && in encode`
+- `src/names.rs:16:62: replace == with != in encode`
+- `src/names.rs:16:75: replace == with != in encode`
+
+Tests added: `MemoryInbox` ids count up from 1 per session and `InboxError` says what it is (`tests/inbox.rs`); `Status::model_calls` counts one per call (`tests/events.rs`); `names::encode` keeps lowercase letters, digits, `-` and `_` and percent-encodes everything else, tested class by class (unit test in `src/names.rs`). Filtered re-runs of the three whole files: `names` 8 mutants 8 caught; `inbox` 19 mutants 8 caught 11 unviable; `events` 12 mutants 11 caught 1 unviable. `hook`: 5 mutants, all unviable (the types do not implement `Default`), so nothing was tested there; `lib` has no mutants (re-exports only). `store`, `run`, `message` and `tooldef`: nothing missed.
+
 Second batch (`driver`, `context`, `control`, 16 missed). Tests added: `RunControl::stop_requested` follows `stop_soft`; an injected message sits after the first prompt, in the order given, and before the later tool call (`tests/control.rs`); `KeepRecent` with no head and a short transcript changes nothing; a policy may return an equal copy of the prompt; a policy that drops a later turn's prompt but keeps older messages is refused with the prompt message (`tests/context.rs`); the exact `dropped`/`kept` of each `Compacted` after a summary (`tests/summary.rs`). Filtered re-runs: `control` and `context` all caught; `driver` (`summarise_context`, `shape_context`, `drive_steps`, `splice_injected`): 48 mutants, 28 caught, 14 unviable, **6 missed**, then `shape_context` alone after the last test: 10 mutants, 6 caught, 4 unviable, 0 missed.
 
-**Still missed (5, in `summarise_context`), not killed:**
-- `src/driver.rs:270` (three mutants: guard replaced with `true`, `||` with `&&`, `==` with `!=`): the guard checks that the summarised transcript still ends with the turn's prompt. By construction it always does (the transcript is built from `all`, whose last element is the prompt clone, so `Arc::ptr_eq` is true), so these mutants cannot change behaviour and the error arm is unreachable. That is reasoning from the code, not a test; the guard is defensive. Not killed.
-- `src/driver.rs:233` (`+` with `*`, `||` with `&&` in `len <= head + tail || start <= head`): the second condition appears to cover the first except where pairing moves the start forward; I did not construct such a transcript. Not killed, not shown equivalent.
+**`summarise_context` survivors (5 after the second batch), re-examined:** four are now killed by tests in `tests/summary.rs`, confirmed by a filtered re-run (`-F summarise_context`: 22 mutants, 17 caught, 4 unviable, 1 missed).
+- `:270` guard replaced with `true`, and `==` with `!=`: killed by a summariser with `tail: 0`, which puts the cut at the end of the transcript so the summary would replace the prompt; the drive refuses it with "summariser dropped the turn's prompt (it must stay last)". The check is reachable, not dead.
+- `:233` `+` with `*` and `||` with `&&` in `len <= head + tail || start <= head`: killed by two configurations in which pairing moves the cut past `head` while the transcript is no longer than `head + tail` (head 2, tail 3 on a 5-message call; head 2, tail 1 on a 3-message call): the original sends the transcript whole, the mutants make a summary call.
+- **Not killed, and equivalent by reasoning:** `src/driver.rs:270:54`, `||` with `&&` in `Arc::ptr_eq(last, &prompt) || **last == *prompt`. The last message of the shaped transcript is either the prompt's own `Arc` (then pointer equality implies equality, so `&&` gives the same answer) or the summary message (then both operands are false). So no input separates them. This is my reading of the code, not a proof.
 
 ### Timeouts, by name (secretpolicy)
 
@@ -114,8 +135,8 @@ A filtered re-run (`-F` on the functions that had a miss, same settings) on the 
 - `src/commandpolicy.rs`: 12 mutants tested in 6m: 11 caught, 1 unviable
 - `src/workspace.rs`: 6 mutants tested in 4m: 5 caught, 1 unviable
 
-These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Only these ten files have been through `cargo mutants`. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
+These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Eighteen files were run through `cargo mutants`; for `hook` no mutant was viable, so 17 had at least one mutant tested, and `lib` has no mutants to run. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
 
 ## Not yet run
 
-By hand or by `cargo mutants`: `events`, `hook`, `inbox`, `message`, `names`, `run`, `store`, `tooldef`, `lib`, and `driver` was run whole but its 5 misses above remain. `src/budget.rs` has hand-picked rows only. Add rows rather than reading the tables as a verdict on a file.
+By `cargo mutants`: every `src/` file has now been run except `antspawn`, `budget`, `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records`, which have the hand-picked rows above (and `antspawn`/`budget` the mutants named in the changelog) but not a whole-file `cargo mutants` run. That is the next work. Add rows rather than reading the tables as a verdict on a file.
