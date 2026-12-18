@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.9.1] — feat: `AntSpawnSession::exec_in` runs a command in a chosen directory
+
+`exec_in(cmd, Some(cwd))` sends a `cwd` with the exec request; `exec` is unchanged and still runs in the workspace root. AntSpawn takes `cwd` relative to the session workspace only, so an absolute path, a drive letter or `..` is refused and the refusal is returned as an error; this client does not check the path itself. Tested against a fake that records what is sent and returns an error reply; the fake does not apply AntSpawn's path rule, and no real session was run.
+
 ## [0.9.0] — **BREAKING**: a capped run stops when a provider reports no usage (`StopReason::UsageUnreported`, opt-out `Driver::allow_unreported_usage`); a token cap counts a provider's `total_tokens` when input and output are absent (`Spent::unsplit`)
 
 The token cap now also counts a provider's `total_tokens` when it reports no input/output split (`Usage { input: None, output: None }`). A call counts as follows: input and output both reported, they are the spend and a disagreeing total is ignored; only a total, or one counter and a larger total, what the total adds over the counters present is counted in the new `Spent::unsplit` (spend is at least the total); nothing reported, nothing added to the total (the driver stops a capped run on such a response, below). `Spent` gains a public field, so a struct literal of it breaks. Verified with `cargo test --test budget` (12 tests: totals-only, input/output only, all three disagreeing, one counter plus a total, none); eight mutants of the new branch, the driver's hand-off and `total()` all fail it.
