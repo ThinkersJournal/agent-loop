@@ -228,3 +228,55 @@ fn the_same_file_loads_for_the_path_rules_too() {
     assert!(CommandPolicy::from_toml(&both).is_ok());
     assert!(agent_loop::PathPolicy::from_toml(&both).is_ok());
 }
+
+const PUSH: &str = r#"
+[[command]]
+prefix = ["git", "push"]
+decision = "deny"
+justification = "no pushes"
+match = ["git push origin main"]
+not_match = ["svn push", "git pull"]
+"#;
+
+#[test]
+fn the_program_name_decides_a_match_not_only_the_words_after_it() {
+    let p = CommandPolicy::from_toml(PUSH).unwrap();
+    // Same arguments, different program: allowed.
+    assert!(p.check_command("svn push origin main").is_none());
+    assert!(p.check_command("echo push origin main").is_none());
+    // Paths, case and Windows extensions of the same program are still that program.
+    for denied in [
+        "git push x",
+        "/usr/bin/git push x",
+        "C:\\Tools\\GIT.EXE push x",
+        "git.cmd push x",
+        "git.bat push x",
+        "git.com push x",
+    ] {
+        assert!(p.check_command(denied).is_some(), "{denied}");
+    }
+}
+
+#[test]
+fn leading_assignments_are_skipped_and_only_real_assignment_names_count() {
+    let p = CommandPolicy::from_toml(PUSH).unwrap();
+    // Names with letters, digits and underscores are assignments, so the program is `git`.
+    assert!(p.check_command("MY_VAR=1 git push x").is_some());
+    assert!(p.check_command("A1=x B_2=y git push x").is_some());
+    // Not assignments: a leading digit, a hyphen, an empty name. The first word is then the program.
+    assert!(p.check_command("1A=x git push x").is_none());
+    assert!(p.check_command("a-b=x git push x").is_none());
+    assert!(p.check_command("=x git push x").is_none());
+}
+
+#[test]
+fn an_error_says_which_kind_it_is_and_carries_its_message() {
+    assert_eq!(
+        CommandPolicyError::Toml("bad key".into()).to_string(),
+        "policy file: bad key"
+    );
+    assert_eq!(
+        CommandPolicyError::Rule("no words".into()).to_string(),
+        "policy command rule: no words"
+    );
+}
