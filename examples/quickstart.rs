@@ -35,8 +35,8 @@ impl ToolHost for Clock {
     }
 }
 
-/// A reply that reports its tokens. A provider that reports only a total gives `Usage { input: None, output: None }`
-/// here, and `TokenCap` treats that as unknown spend: it never stops the run.
+/// A reply that reports its tokens. A provider that reports only a total is counted by its total; one that reports nothing
+/// stops a capped run (`StopReason::UsageUnreported`) unless the host calls `Driver::allow_unreported_usage`.
 fn used(input: u64, output: u64) -> E {
     let mut u = Usage::default();
     u.input_tokens = Some(input);
