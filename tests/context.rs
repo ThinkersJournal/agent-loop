@@ -294,3 +294,26 @@ fn keep_recent_with_no_head_and_a_short_transcript_changes_nothing() {
     let t = [Message::user("a"), Message::user("b")];
     assert!(KeepRecent { head: 0, tail: 3 }.shape(&t).is_none());
 }
+
+/// Leaves the first call alone, then drops the prompt but keeps older messages (so what it returns is not empty).
+struct DropsPromptLater;
+impl ContextPolicy for DropsPromptLater {
+    fn shape(&mut self, t: &[Message]) -> Option<Vec<Message>> {
+        (t.len() > 1).then(|| t[..t.len() - 1].to_vec())
+    }
+}
+
+#[tokio::test]
+async fn a_policy_that_drops_a_later_prompt_but_keeps_older_messages_is_an_error() {
+    let m = four_calls();
+    let mut d = Driver::new("s", m.clone(), Step::default(), MemoryStore::new(), spec());
+    d.set_context_policy(DropsPromptLater);
+    let mut run = d.open("TASK-PROMPT", 8).unwrap();
+    let err = d.drive(&mut run).await.unwrap_err();
+    assert!(
+        matches!(&err, DriverError::Run(m) if m.contains("dropped the turn's prompt (it must stay last)")),
+        "{err}"
+    );
+    // The first call went out; the second was refused before reaching the model.
+    assert_eq!(m.0.requests().len(), 1);
+}
