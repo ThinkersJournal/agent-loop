@@ -388,4 +388,50 @@ not_match = ["cargo fetch https://static.crates.io/a", "ls -la"]
             ToolDecision::Allow
         );
     }
+
+    fn deny_rule(host: &str) -> String {
+        format!(
+            "[[network]]\ndeny = [{host:?}]\njustification = \"x\"\nmatch = [\"curl https://bad.example/x\"]\n"
+        )
+    }
+
+    #[test]
+    fn a_listed_host_that_is_not_a_plain_host_or_star_dot_suffix_is_refused() {
+        for bad in [
+            "*.",
+            "*",
+            "*.a*b.example",
+            "a*b.example",
+            "*.a/b",
+            "*.a b",
+            "a/b.example",
+            "a b.example",
+            "a@b.example",
+            "a:80",
+            "a?b",
+            "a#b",
+            "a\\b.example",
+            "",
+        ] {
+            let e = NetworkPolicy::from_toml(&deny_rule(bad)).err();
+            assert!(
+                e.as_ref()
+                    .is_some_and(|e| e.to_string().contains("is not a host")),
+                "{bad:?} gave {e:?}"
+            );
+        }
+        // Positive control: the same helper accepts a plain host and a `*.suffix`.
+        for good in ["bad.example", "*.example"] {
+            assert!(NetworkPolicy::from_toml(&deny_rule(good)).is_ok(), "{good}");
+        }
+    }
+
+    #[test]
+    fn an_empty_allow_list_is_a_rule_that_refuses_every_host_and_an_empty_deny_list_is_an_error() {
+        let allow_none = "[[network]]\nallow = []\njustification = \"no network\"\nmatch = [\"curl https://a.example/x\"]\nnot_match = [\"ls\"]\n";
+        let p = NetworkPolicy::from_toml(allow_none).unwrap();
+        assert!(p.check_text("curl https://a.example/x").is_some());
+        let deny_none = allow_none.replace("allow = []", "deny = []");
+        assert!(NetworkPolicy::from_toml(&deny_none).is_err());
+    }
 }
