@@ -1,3 +1,5 @@
-kind: test: summary-call usage counts toward a token cap, and is tested
+kind: test: summary-call usage counts toward a token cap, and is tested; mutation ledger, UPGRADING, docs
 ---
 Adds tests that a summariser's model calls are counted in `Driver::spent()` and can reach a token cap that the main calls alone would not. Dropping the count at the summariser's call site made both new tests fail; dropping it at the main-turn site fails 10 existing budget tests. The `exec_in` refusal fake now also refuses an empty and any colon-bearing `cwd` and returns AntSpawn's observed refusal text. ROADMAP W12 records the antspawn lane's real copy-mode session on Windows (bind, Linux and macOS not run).
+
+`docs/MUTATION.md` starts a mutation ledger (16 hand-picked mutants across `journal`, `blobstore`, `argtext`, `changeset`, `writeback`, `records`, all caught; the files not yet run are listed). `UPGRADING.md` covers the breaking 0.8.0 and 0.9.0. The README names the quickstart's extra dependencies and the `Driver` wiring order (a second, subagent-run trial of the README on 0.9.2; W10), ROADMAP gains rows G1, H1 and E1, and the `toml` and `sha2` floors move to the locked 1.2.3 and 0.11.3.
