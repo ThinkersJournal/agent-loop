@@ -40,6 +40,56 @@ Method per row: the anchor text occurs exactly once in the file (the script refu
 - `src/budget.rs` and the usage counting in `src/driver.rs`: 8 mutants (0.8.0), 7 (0.9.0, totals), 7 (0.9.0, unreported stop), and 2 for the summariser site (this PR): see `CHANGELOG.md` 0.8.0, 0.9.0 and `changelog.d/summariser-usage.md`.
 - `src/antspawn.rs`: `expect_opened` spelling (0.7.3) and the `exec_in` cwd (0.9.1, 0.9.2).
 
+## `cargo mutants` run (cargo-mutants 27.1.0, 2026-12-18)
+
+This is the mutation run, as opposed to the hand-picked rows above. One file per run, `-j 1`, `--all-features`, through `tools/build-slot.py --big`, cargo-mutants' own copy of the tree and its own target directory (not the project's `target/`). Each run tests the whole suite per mutant. The box was busy, so times are long. Base: `origin/main` 2ee48d7 plus this PR's tests as they were at the start of each run; the tests added after the first run are named below. "Unviable" means the mutant did not compile; a "timeout" means the mutant made a test hang and counts as detected only in the sense that the suite did not pass: it is listed by name.
+
+| File | Mutants | Caught | Missed | Unviable | Timeouts |
+|---|---|---|---|---|---|
+| `src/stagedwriteback.rs` | 23 | 16 | 0 | 7 | 0 |
+| `src/networkpolicy.rs` | 37 | 28 | 6 | 3 | 0 |
+| `src/pathpolicy.rs` | 24 | 20 | 1 | 3 | 0 |
+| `src/commandpolicy.rs` | 45 | 38 | 4 | 3 | 0 |
+| `src/secretpolicy.rs` | 26 | 21 | 0 | 2 | 3 |
+| `src/blobinbox.rs` | 33 | 31 | 0 | 2 | 0 |
+| `src/workspace.rs` | 15 | 11 | 2 | 2 | 0 |
+
+### Missed, by name, and what was done
+
+- `src/networkpolicy.rs:80:17: replace && with || in Pattern::parse`
+- `src/networkpolicy.rs:79:17: replace && with || in Pattern::parse`
+- `src/networkpolicy.rs:80:60: replace || with && in Pattern::parse`
+- `src/networkpolicy.rs:83:27: replace match guard valid(rest) with true in Pattern::parse`
+- `src/networkpolicy.rs:84:21: replace match guard valid(p) with true in Pattern::parse`
+- `src/networkpolicy.rs:173:37: delete ! in NetworkPolicy::from_toml`
+- `src/pathpolicy.rs:40:9: replace <impl std::fmt::Display for PathPolicyError>::fmt -> std::fmt::Result with Ok(Default::default())`
+- `src/commandpolicy.rs:41:9: replace <impl std::fmt::Display for CommandPolicyError>::fmt -> std::fmt::Result with Ok(Default::default())`
+- `src/commandpolicy.rs:89:5: replace program_name -> String with String::new()`
+- `src/commandpolicy.rs:89:5: replace program_name -> String with "xyzzy".into()`
+- `src/commandpolicy.rs:104:72: replace == with != in is_assignment`
+- `src/workspace.rs:62:9: replace <impl fmt::Display for PolicyError>::fmt -> fmt::Result with Ok(Default::default())`
+- `src/workspace.rs:203:9: replace <impl fmt::Display for SandboxError>::fmt -> fmt::Result with Ok(Default::default())`
+
+Each missed mutant got a test: `src/networkpolicy.rs` tests for host validation and for empty allow/deny lists; `tests/pathpolicy.rs`, `tests/commandpolicy.rs` and `tests/workspace.rs` for error text, program names (`svn push` is not `git push`; path, case and `.exe`/`.cmd`/`.bat`/`.com` of the same program are) and assignment prefixes (`1A=x`, `a-b=x` and `=x` are not assignments). The unmutated code already behaved as these tests require; what was missing was a test that fails when the code does not.
+
+### Timeouts, by name (secretpolicy)
+
+- `src/secretpolicy.rs:85:26: replace + with * in mentions`
+- `src/secretpolicy.rs:93:22: replace + with - in mentions`
+- `src/secretpolicy.rs:93:22: replace + with * in mentions`
+
+Each made the suite exceed cargo-mutants' timeout (auto-set to 50 s); the cause was not examined. A timeout is not a failing test, so these are not counted as caught.
+
+### Re-run after the new tests
+
+A filtered re-run (`-F` on the functions that had a miss, same settings) on the merged tests: 
+- `src/networkpolicy.rs`: 17 mutants tested in 7m: 15 caught, 2 unviable
+- `src/pathpolicy.rs`: 2 mutants tested in 2m: 1 caught, 1 unviable
+- `src/commandpolicy.rs`: 12 mutants tested in 6m: 11 caught, 1 unviable
+- `src/workspace.rs`: 6 mutants tested in 4m: 5 caught, 1 unviable
+
+These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Only these seven files have been through `cargo mutants`. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
+
 ## Not yet run
 
-No mutant has been run on these `src/` files (a file with a row above is not complete either; add rows rather than reading the table as a verdict): `blobinbox`, `commandpolicy`, `context`, `control`, `events`, `hook`, `inbox`, `message`, `names`, `networkpolicy`, `pathpolicy`, `run`, `secretpolicy`, `stagedwriteback`, `store`, `tooldef`, `workspace`, and the rest of `driver`. Largest risk first when continuing: `stagedwriteback`, `networkpolicy`, `pathpolicy`, `commandpolicy`, `secretpolicy`, `blobinbox`, `workspace`.
+By hand or by `cargo mutants`: `context`, `control`, `events`, `hook`, `inbox`, `message`, `names`, `run`, `store`, `tooldef`, `lib`, and `driver` apart from the usage counting. Largest risk first: `driver`, `context`, `control`. Add rows rather than reading the tables as a verdict on a file.
