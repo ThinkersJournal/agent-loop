@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.2] — test: a refused `exec_in` cwd is surfaced, not swallowed or retried
+
+Adds a test fake that applies the `cwd` rule relayed from the antspawn lane (relative to the session workspace only; absolute paths, drive letters and `..` refused) and a test that `exec_in` returns the refusal as an error, sends one request, and does not retry without the `cwd`. The fake follows the relayed rule, not a real session. Two mutants (retry without `cwd`; swallow the refusal) each make the new test fail. ROADMAP W12 records the real-session run as open work.
+
+ROADMAP W10 records the path-dependency trial: a fresh crate on a `git archive` of main builds and runs the quickstart once its example-only dependencies are added; the README does not name them.
+
 ## [0.9.1] — feat: `AntSpawnSession::exec_in` runs a command in a chosen directory
 
 `exec_in(cmd, Some(cwd))` sends a `cwd` with the exec request; `exec` is unchanged and still runs in the workspace root. AntSpawn takes `cwd` relative to the session workspace only, so an absolute path, a drive letter or `..` is refused and the refusal is returned as an error; this client does not check the path itself. Tested against a fake that records what is sent and returns an error reply; the fake does not apply AntSpawn's path rule, and no real session was run.
