@@ -141,11 +141,15 @@ pub fn expect_opened<L: Lines>(lines: &mut L, mode: WorkspaceMode) -> Result<(),
     let v: Value = serde_json::from_str(&line)
         .map_err(|e| SessionError::Protocol(format!("not JSON ({e}): {line}")))?;
     expect_op(&v, "opened")?;
-    let want = match mode {
-        WorkspaceMode::CopyBack => "copy-back",
-        WorkspaceMode::Bind => "bind",
+    // A real `spawn` says "copy-back"; SESSION-PLAN says "copy". Its parser takes both, so do we.
+    let (want, ok) = match mode {
+        WorkspaceMode::CopyBack => (
+            "copy-back",
+            v["workspace"] == "copy-back" || v["workspace"] == "copy",
+        ),
+        WorkspaceMode::Bind => ("bind", v["workspace"] == "bind"),
     };
-    if v["workspace"] == want {
+    if ok {
         Ok(())
     } else {
         Err(SessionError::Protocol(format!(
