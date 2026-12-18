@@ -19,6 +19,8 @@ over PersistAnt `fs` a record is not promised to survive a power cut. On **Unix 
 `durable_records_needs()` (PersistAnt 0.29.6's `fs-durable`) and passes it to `RegistryBlobs` gets records, snapshots and messages that
 survive a power cut at the scope PersistAnt tested: ext4 in a Hyper-V guest, and NTFS (3 of 3 cuts held in 2 runs, with a working control: unflushed data was lost 300 of 300). Not shown: the flush's own effect on NTFS; host power loss, the disk's cache and ReFS are not covered; macOS is unverified. A lost final record cannot be detected.
 
+**Budget cap:** `Driver::set_budget` with a `TokenCap` stops a run (saved, resumable) at a model-call boundary once input plus output, or a reported total, reaches the cap; a capped run also stops after the first response that reports no usage at all (`StopReason::UsageUnreported`), unless the host calls `Driver::allow_unreported_usage`, which keeps it running but means that provider's spend is never counted.
+
 **Sessions and inbox through PersistAnt:** `BlobStore` (a `SessionStore`) and `BlobInbox` (an `Inbox`) work over any `KeyedBlobs`
 (PersistAnt `fs` with the `persistant` feature). Values are hash-checked; a damaged snapshot fails closed until `BlobStore::clear_torn`,
 and a damaged inbox message is skipped and listed by `BlobInbox::torn`. `BlobStore::save_journal`/`load_journal` keep the idempotency `Journal`'s JSON beside the snapshot, one hash-checked blob per sequence number. Durability is the backend's: `Process` for `fs`, so a power cut

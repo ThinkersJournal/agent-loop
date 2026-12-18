@@ -259,11 +259,75 @@ async fn one_counter_and_a_larger_total_counts_the_total() {
 }
 
 #[tokio::test]
-async fn no_usage_at_all_is_unknown_and_never_stops_the_run() {
-    let (end, calls, spent) = run_with_cap_20(calls_reporting(|| reply(None, None, None))).await;
-    assert_eq!((end, calls), (End::Done("done".into()), 3));
-    assert_eq!(spent, Spent::default());
-    assert_eq!(spent.total(), None);
+async fn a_capped_run_stops_after_the_first_response_that_reports_no_usage() {
+    // Cap 20 would allow 3 calls of 0; the run stops before call 2 because call 1 reported nothing.
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    struct Why(Arc<std::sync::Mutex<Option<StopReason>>>);
+    impl agent_loop::Hook for Why {
+        fn on_stop(&mut self, why: &StopReason) {
+            *self.0.lock().unwrap() = Some(why.clone());
+        }
+    }
+    let log = EventLog::default();
+    let mut d = Driver::new(
+        "s",
+        calls_reporting(|| reply(None, None, None)),
+        Ping,
+        MemoryStore::new(),
+        cfg(),
+    );
+    d.set_sink(log.clone());
+    d.set_hook(Why(seen.clone()));
+    d.set_budget(TokenCap::new(20), Spent::default());
+    let mut run = d.open("q", 8).unwrap();
+    assert_eq!(d.drive(&mut run).await.unwrap(), End::Stopped);
+    let calls = log
+        .events()
+        .iter()
+        .filter(|e| matches!(e, Event::ModelCall { .. }))
+        .count();
+    assert_eq!(calls, 1);
+    assert_eq!(d.spent().unwrap(), Spent::default());
+    assert_eq!(
+        seen.lock().unwrap().clone(),
+        Some(StopReason::UsageUnreported)
+    );
+}
+
+#[tokio::test]
+async fn the_named_opt_out_keeps_a_capped_run_going_without_usage() {
+    let mut d = Driver::new(
+        "s",
+        calls_reporting(|| reply(None, None, None)),
+        Ping,
+        MemoryStore::new(),
+        cfg(),
+    );
+    d.set_budget(TokenCap::new(20), Spent::default());
+    d.allow_unreported_usage();
+    let mut run = d.open("q", 8).unwrap();
+    assert_eq!(d.drive(&mut run).await.unwrap(), End::Done("done".into()));
+    assert_eq!(d.spent().unwrap().total(), None);
+}
+
+#[tokio::test]
+async fn an_uncapped_run_is_unaffected_by_missing_usage() {
+    let mut d = Driver::new(
+        "s",
+        calls_reporting(|| reply(None, None, None)),
+        Ping,
+        MemoryStore::new(),
+        cfg(),
+    );
+    let mut run = d.open("q", 8).unwrap();
+    assert_eq!(d.drive(&mut run).await.unwrap(), End::Done("done".into()));
+}
+
+#[tokio::test]
+async fn a_run_that_reports_some_usage_is_not_stopped_as_unreported() {
+    // Totals only counts as reported: the stop is the cap's, not the unreported-usage stop.
+    let (end, calls, _) = run_with_cap_20(calls_reporting(|| reply(None, None, Some(10)))).await;
+    assert_eq!((end, calls), (End::Stopped, 2));
 }
 
 #[tokio::test]
