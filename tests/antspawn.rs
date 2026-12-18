@@ -255,3 +255,24 @@ fn the_opened_line_may_spell_copy_back_either_way() {
         ));
     }
 }
+
+#[test]
+fn exec_in_sends_a_cwd_only_when_given_and_surfaces_a_refusal() {
+    // The fake does not apply AntSpawn's relative-path rule; it shows what is sent and that an
+    // error reply comes back as an error.
+    let mut s = AntSpawnSession::new(
+        Fake::new(&[
+            r#"{"op":"exec","id":1,"status":"exited","exit_code":0,"stdout":"","stderr":""}"#,
+            r#"{"op":"error","id":2,"message":"cwd must be relative"}"#,
+        ]),
+        WorkspaceMode::CopyBack,
+    );
+    s.exec_in(&["x".into()], Some("sub/dir")).unwrap();
+    assert_eq!(
+        s.exec_in(&["x".into()], Some("C:\\")),
+        Err(SessionError::Refused("cwd must be relative".into()))
+    );
+    let sent = sent(&s);
+    assert_eq!(sent[0]["cwd"], "sub/dir");
+    assert_eq!(sent[1]["cwd"], "C:\\");
+}
