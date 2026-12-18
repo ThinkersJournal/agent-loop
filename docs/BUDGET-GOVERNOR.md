@@ -1,6 +1,12 @@
 # Budget governor (layer H, enforced at C and G): design note
 
-Status: DRAFT for the PM gate. **Note only, no code, nothing built, nothing always-on.** Author: the `agent-loop` lane.
+Status: **approved as amended, per pm-ants' relay (synapse, 2026-12-17) of PM TASK tpyc34-12xo-c1; this lane has not seen the PM's own message.** Slice 1 (the in-run token cap, job 1) is built:
+`src/budget.rs`, `cargo test --test budget`. Nothing is always-on. The six points: (0) the governor is agent-loop's; (1) the first slice is the in-run
+cap: `BudgetPolicy` (`Continue`, `Warn`, `Stop`), tokens in and out as `Option`, stop through the existing soft stop, evaluated at turn
+boundaries, no background task, overshoot by one turn documented; (2) money is out of the first slice, off by default, only provider-reported
+cost counts, no price table; (3) the cost source for Claude Code lanes is the AgentLife lane's (read-only measurement), not ours; (4) the fleet
+policy lives in AgentLife, opt-in via `THROTTLE.md`; (5) on resume the host keeps the running total and passes it in (`Driver::spent`,
+`Driver::set_budget`), with no change to saved state; (6) the harness-adapter (G) wrapper comes only after this slice. Author: the `agent-loop` lane.
 Task: pm-ants `[TASK]` 2026-11-21 ("budget-governor-design-note"), citing a PM ruling that the governor goes to agent-loop,
 which owns the loop core and the harness adapter where a budget is enforced. I did not see that ruling itself; it reached me
 as a peer message. Gap source: `capant` `docs/AGENT-STACK-GAPS.md` (capant#26, read at its `origin/main` 2026-11-21).
@@ -69,7 +75,7 @@ that the fleet policy itself (who gets how much, per day or week) stays with lay
 
 | Gap | State | Blocker | Smallest next step |
 |---|---|---|---|
-| budget-governor, in-run cap | designed (this note), not built | decision 1 | `BudgetPolicy` plus a mock-model test that a token cap stops a run and the run resumes |
+| budget-governor, in-run cap | **built** (slice 1: `TokenCap`, `Driver::set_budget`; mock-model tests, cap boundary mutation-checked) | none | `BudgetPolicy` plus a mock-model test that a token cap stops a run and the run resumes |
 | budget-governor, fleet cap | not designed past section 3 | decisions 3 and 4; opt-in via `THROTTLE.md`. (Synapse rooms are now built, so the earlier "no subscribe/topic" blocker, `HARNESS-ADAPTER.md` open question 1, is stale; not re-read here) | none until 3 and 4 are answered |
 | harness-adapter (G) | designed in `docs/HARNESS-ADAPTER.md`, nothing built | PM gate on the note; Synapse transport; codex app-server and goose-sdk method lists unread | wrapper for our own `Driver` only, after the gate |
 | eval-harness | not started, not designed | CireSnave 2026-11-01 (quoted by capant): "we're not ready to even start that yet"; what Verify scores is undefined | none; do not start |

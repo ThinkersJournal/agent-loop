@@ -13,6 +13,7 @@ use rig_core::message::Message;
 use rig_core::tool::{ToolErrorKind, ToolExecutionError, ToolOutput, ToolResult};
 use sha2::{Digest, Sha256};
 
+use crate::budget::{BudgetDecision, BudgetPolicy, Spent};
 use crate::context::{ContextPolicy, Summarise};
 use crate::control::RunControl;
 use crate::events::{Event, EventSink};
@@ -131,6 +132,7 @@ pub struct Driver<M, T, S> {
     context: Option<Box<dyn ContextPolicy>>,
     summary: Option<(Summarise, SummaryState)>,
     sink: Option<Box<dyn EventSink>>,
+    budget: Option<(Box<dyn BudgetPolicy>, Spent)>,
     resumed: bool,
 }
 
@@ -155,6 +157,7 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
             context: None,
             summary: None,
             sink: None,
+            budget: None,
             resumed: false,
         }
     }
@@ -354,6 +357,17 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
         self.hook = Some(Box::new(hook));
     }
 
+    /// Install an in-run [`BudgetPolicy`] (`docs/BUDGET-GOVERNOR.md`). `carried` is what earlier drives already spent, kept by the
+    /// host (see [`Self::spent`]); nothing is stored in the saved run. Checked at model-call boundaries only.
+    pub fn set_budget(&mut self, policy: impl BudgetPolicy + 'static, carried: Spent) {
+        self.budget = Some((Box::new(policy), carried));
+    }
+
+    /// The running total the budget has seen (carried plus this driver's calls), or `None` when no budget is installed.
+    pub fn spent(&self) -> Option<Spent> {
+        self.budget.as_ref().map(|(_, s)| *s)
+    }
+
     fn wrap_up(&mut self, why: StopReason) {
         if let Some(h) = &mut self.hook {
             h.on_stop(&why);
@@ -366,6 +380,9 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
     }
 
     fn emit(&mut self, event: Event) {
+        if let (Event::Usage { input, output }, Some((_, spent))) = (&event, &mut self.budget) {
+            spent.add(*input, *output);
+        }
         if let Some(s) = &mut self.sink {
             s.emit(event);
         }
@@ -482,6 +499,18 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                     if self.control.take_stop() {
                         self.wrap_up(StopReason::Soft);
                         return Ok(End::Stopped);
+                    }
+                    if let Some((policy, spent)) = &mut self.budget {
+                        match policy.check(spent) {
+                            BudgetDecision::Continue => {}
+                            BudgetDecision::Warn(reason) => {
+                                self.emit(Event::BudgetWarning { reason })
+                            }
+                            BudgetDecision::Stop(reason) => {
+                                self.wrap_up(StopReason::Budget(reason));
+                                return Ok(End::Stopped);
+                            }
+                        }
                     }
                     if let Some(h) = &mut self.hook
                         && let ModelDecision::Stop(why) = h.before_model(turn as u64)

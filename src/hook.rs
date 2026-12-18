@@ -68,6 +68,8 @@ pub enum StopReason {
     Soft,
     /// A hook asked.
     Hook(String),
+    /// A [`BudgetPolicy`](crate::BudgetPolicy) said stop.
+    Budget(String),
 }
 
 /// Host-supplied call-outs. All methods default to doing nothing.
