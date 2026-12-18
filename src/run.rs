@@ -31,7 +31,8 @@ impl RunConfig {
         self
     }
 
-    /// The model-call budget for the run (without it, rig's default of one call applies).
+    /// Kept in the request spec only: it does **not** limit a run. The limit is the `max_turns` argument of
+    /// [`Driver::open`](crate::Driver::open) (`tests/maxturns.rs`).
     pub fn max_turns(mut self, n: usize) -> Self {
         self.max_turns = Some(n);
         self
