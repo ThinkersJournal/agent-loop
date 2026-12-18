@@ -303,6 +303,7 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
             .finish()
             .await
             .map_err(|e| rerr("summary finish", &e))?;
+        self.count_usage(&response.usage);
         self.emit(Event::Usage {
             input: response.usage.input_tokens,
             output: response.usage.output_tokens,
@@ -368,6 +369,13 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
         self.budget.as_ref().map(|(_, s)| *s)
     }
 
+    /// Count a call's reported usage toward the budget (if one is installed), whichever fields the provider filled in.
+    fn count_usage(&mut self, usage: &rig_core::completion::Usage) {
+        if let Some((_, spent)) = &mut self.budget {
+            spent.add_call(usage.input_tokens, usage.output_tokens, usage.total_tokens);
+        }
+    }
+
     fn wrap_up(&mut self, why: StopReason) {
         if let Some(h) = &mut self.hook {
             h.on_stop(&why);
@@ -380,9 +388,6 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
     }
 
     fn emit(&mut self, event: Event) {
-        if let (Event::Usage { input, output }, Some((_, spent))) = (&event, &mut self.budget) {
-            spent.add(*input, *output);
-        }
         if let Some(s) = &mut self.sink {
             s.emit(event);
         }
@@ -564,6 +569,7 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                         }
                     }
                     let response = stream.finish().await.map_err(|e| rerr("finish", &e))?;
+                    self.count_usage(&response.usage);
                     self.emit(Event::Usage {
                         input: response.usage.input_tokens,
                         output: response.usage.output_tokens,

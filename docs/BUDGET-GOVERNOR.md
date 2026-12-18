@@ -46,6 +46,11 @@ that the fleet policy itself (who gets how much, per day or week) stays with lay
 - Limits are on tokens in, tokens out and an optional money figure. Token fields are `Option`: a provider that reports none
   gives `None`, which is unknown, not 0 (same rule as `Cost::Unknown`). Cache read/write counts are not modelled (`Event::Usage`
   carries `input` and `output` only); a cache-aware cap is a later decision, not part of this slice.
+- **What a call's usage counts as (cluster-PM decision 2026-12-18, pm-ants; the PM told by pm-ants):** input and output both
+  reported: they are the spend, and a total that disagrees is ignored. Only a total, or one counter and a larger total: spend is at
+  least the total, so what it adds over the counters present is counted as `Spent::unsplit`. Nothing reported: nothing added. **Open
+  question (not decided, no rule invented):** a run whose provider reports no usage at all has unknown spend, and `TokenCap` never
+  stops on unknown; whether a cap should instead stop such a run, warn, or refuse to start is for the PM (ROADMAP W11).
 - **Overshoot:** the check runs after a model response, so a run can exceed a cap by one turn plus that turn's tool batch
   (a soft stop finishes the batch). A cap is a ceiling with that slack, not a hard limit.
 - **Resume:** usage is not carried across a resume today. `Event::Usage` is emitted per response and no saved state holds a
