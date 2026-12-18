@@ -70,7 +70,8 @@ pub trait BudgetPolicy {
     fn check(&mut self, spent: &Spent) -> BudgetDecision;
 }
 
-/// A cap on input plus output tokens. Unknown spend (`Spent::total() == None`) never stops a run.
+/// A cap on input plus output tokens (and any unsplit total). This policy itself does not stop on unknown spend
+/// (`Spent::total() == None`); the driver does, once a response reports no usage (`StopReason::UsageUnreported`).
 ///
 /// `Stop` when `total >= cap`; `Warn` when `total >= warn_at` (if set) and below the cap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
