@@ -356,3 +356,94 @@ async fn a_cap_is_reached_by_summary_calls_that_the_main_calls_alone_would_not_r
     assert_eq!(d.drive(&mut r).await.unwrap(), End::Stopped);
     assert_eq!(requests(&m).len(), 4, "the fourth main call was not made");
 }
+
+async fn with_cfg(
+    m: &Mock,
+    cfg: Summarise,
+) -> (Result<End, DriverError>, agent_loop::Run, EventLog) {
+    let log = EventLog::new();
+    let mut d = Driver::new("s", m.clone(), Step::default(), MemoryStore::new(), spec());
+    d.set_summariser(cfg);
+    d.set_sink(log.clone());
+    let mut r = d.open("TASK-PROMPT", 8).unwrap();
+    let end = d.drive(&mut r).await;
+    (end, r, log)
+}
+
+fn compactions(log: &EventLog) -> usize {
+    log.events()
+        .iter()
+        .filter(|e| matches!(e, Event::Compacted { .. }))
+        .count()
+}
+
+#[tokio::test]
+async fn a_summariser_with_no_tail_would_drop_the_prompt_and_the_drive_refuses_it() {
+    // tail 0 puts the cut at the very end, so the summary would replace the prompt too. The check that the
+    // prompt stays last is reachable this way, and it stops the drive.
+    let m = Mock(MockCompletionModel::from_stream_turns([
+        tool("c1"),
+        text("A SUMMARY"),
+        text("never reached"),
+    ]));
+    let (end, _, log) = with_cfg(
+        &m,
+        Summarise {
+            head: 1,
+            tail: 0,
+            every: 1,
+        },
+    )
+    .await;
+    let err = end.unwrap_err();
+    assert!(
+        matches!(&err, DriverError::Run(t) if t.contains("summariser dropped the turn's prompt (it must stay last)")),
+        "{err}"
+    );
+    assert_eq!(compactions(&log), 0);
+}
+
+#[tokio::test]
+async fn a_transcript_no_longer_than_head_plus_tail_is_never_summarised_even_when_pairing_moves_the_cut()
+ {
+    // head 2, tail 3: the third call sends 5 messages, exactly head + tail. The cut would land at 3 because message 2
+    // is a tool result that must stay with its call, but a transcript that short is sent whole: no summary call.
+    let m = Mock(MockCompletionModel::from_stream_turns([
+        tool("c1"),
+        tool("c2"),
+        text("done"),
+    ]));
+    let (end, _, log) = with_cfg(
+        &m,
+        Summarise {
+            head: 2,
+            tail: 3,
+            every: 1,
+        },
+    )
+    .await;
+    assert_eq!(end.unwrap(), End::Done("done".into()));
+    assert_eq!(requests(&m).len(), 3);
+    assert_eq!(compactions(&log), 0);
+}
+
+#[tokio::test]
+async fn a_transcript_of_head_plus_tail_is_not_compared_with_head_times_tail() {
+    // head 2, tail 1: the second call sends 3 messages: head + tail, more than head * tail. Sent whole.
+    let m = Mock(MockCompletionModel::from_stream_turns([
+        tool("c1"),
+        text("done"),
+    ]));
+    let (end, _, log) = with_cfg(
+        &m,
+        Summarise {
+            head: 2,
+            tail: 1,
+            every: 1,
+        },
+    )
+    .await;
+    assert_eq!(end.unwrap(), End::Done("done".into()));
+    assert_eq!(requests(&m).len(), 2);
+    assert_eq!(compactions(&log), 0);
+}
