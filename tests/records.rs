@@ -435,3 +435,45 @@ mod registry_backed {
         let _ = std::fs::remove_dir_all(&root);
     }
 }
+
+#[test]
+fn a_hash_valid_record_in_another_format_version_is_unknown_even_if_its_body_is_readable() {
+    let r = RecordLog::new(MemoryBlobs::new());
+    // Same fields as a readable intent, but `v` is 2: this version must not read it.
+    r.append(
+        "s",
+        "{\"v\":2,\"kind\":\"writeback.intent\",\"set_hash\":\"h\",\"paths\":[]}",
+    )
+    .unwrap();
+    let f = r.resume_facts("s").unwrap();
+    assert_eq!(f.unknown, [1]);
+    assert_eq!(f.unfinished, None);
+    // Control: the same body at `v` 1 is read.
+    r.append(
+        "s",
+        "{\"v\":1,\"kind\":\"writeback.intent\",\"set_hash\":\"h\",\"paths\":[]}",
+    )
+    .unwrap();
+    let f = r.resume_facts("s").unwrap();
+    assert_eq!(f.unknown, [1]);
+    assert!(f.unfinished.is_some());
+}
+
+#[test]
+fn any_one_kind_of_damage_is_enough_to_say_the_records_are_not_intact() {
+    use agent_loop::ResumeFacts;
+    assert!(ResumeFacts::default().is_intact());
+    let torn = ResumeFacts {
+        torn: vec![1],
+        ..ResumeFacts::default()
+    };
+    let gaps = ResumeFacts {
+        gaps: vec![2..=2],
+        ..ResumeFacts::default()
+    };
+    let unknown = ResumeFacts {
+        unknown: vec![3],
+        ..ResumeFacts::default()
+    };
+    assert!(!torn.is_intact() && !gaps.is_intact() && !unknown.is_intact());
+}

@@ -363,3 +363,23 @@ async fn a_driver_stops_and_resumes_from_a_blob_store() {
     // The run's snapshot is hash-checked, and nothing is damaged.
     assert!(BlobStore::new(blobs).torn("sess").unwrap().is_empty());
 }
+
+#[test]
+fn a_caller_whose_expected_sequence_is_a_damaged_snapshot_is_refused_and_nothing_is_written_over_it()
+ {
+    let blobs = MemoryBlobs::new();
+    let mut s = BlobStore::new(blobs.clone());
+    s.save("s", 0, "one").unwrap();
+    damaged(&blobs, 2);
+    // The caller's `expected` is the damaged name itself (it came from somewhere other than `load`).
+    let err = s.save("s", 2, "x").unwrap_err();
+    assert_eq!(
+        err,
+        StoreError::Conflict {
+            expected: 2,
+            actual: 1
+        }
+    );
+    assert_eq!(s.torn("s").unwrap(), [2]);
+    assert_eq!(s.load("s").unwrap(), Some((1, "one".into())));
+}
