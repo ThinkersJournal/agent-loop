@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.0] — **BREAKING**: a capped run stops when a provider reports no usage (`StopReason::UsageUnreported`, opt-out `Driver::allow_unreported_usage`); a token cap counts a provider's `total_tokens` when input and output are absent (`Spent::unsplit`)
+
+The token cap now also counts a provider's `total_tokens` when it reports no input/output split (`Usage { input: None, output: None }`). A call counts as follows: input and output both reported, they are the spend and a disagreeing total is ignored; only a total, or one counter and a larger total, what the total adds over the counters present is counted in the new `Spent::unsplit` (spend is at least the total); nothing reported, nothing added to the total (the driver stops a capped run on such a response, below). `Spent` gains a public field, so a struct literal of it breaks. Verified with `cargo test --test budget` (12 tests: totals-only, input/output only, all three disagreeing, one counter plus a total, none); eight mutants of the new branch, the driver's hand-off and `total()` all fail it.
+
+A run under a budget now stops (saved, resumable) at the next boundary after the first model response that reports no usage at all, with the new `StopReason::UsageUnreported` (PM ruling, relayed by pm-ants 2026-12-18); `Driver::allow_unreported_usage` opts out for a provider known to report nothing, at the risk that its spend is never counted. Breaking: the new `StopReason` variant (an exhaustive `match` breaks); the option is additive. An uncapped run is unaffected. Verified with `cargo test --test budget` (15 tests; seven mutants of the new branch fail it).
+
 ## [0.8.1] — docs: a runnable quickstart example and a README pointer; two findings from the fresh-eyes trial
 
 `examples/quickstart.rs` drives a `Driver` over a scripted model (rig-core test mock) and one tool, with a `TokenCap`; `cargo run --example quickstart` prints the answer and the events. The README links it. Findings recorded in ROADMAP W10: only a rig-backed `Model` can be built, and a provider reporting only `total_tokens` gives unknown spend, so `TokenCap` never stops on it. Verified by running the example.
