@@ -14,18 +14,29 @@
 pub struct Spent {
     pub input: Option<u64>,
     pub output: Option<u64>,
+    /// Tokens a provider reported only as a total, with no input/output split (at least what it did not attribute).
+    pub unsplit: Option<u64>,
 }
 
 impl Spent {
-    /// Input plus output over what is known; `None` only when neither counter was ever reported.
+    /// Input plus output plus the unsplit part; `None` only when nothing was ever reported.
     pub fn total(&self) -> Option<u64> {
-        match (self.input, self.output) {
-            (None, None) => None,
-            (a, b) => Some(a.unwrap_or(0).saturating_add(b.unwrap_or(0))),
+        match (self.input, self.output, self.unsplit) {
+            (None, None, None) => None,
+            (a, b, c) => Some(
+                a.unwrap_or(0)
+                    .saturating_add(b.unwrap_or(0))
+                    .saturating_add(c.unwrap_or(0)),
+            ),
         }
     }
 
-    pub(crate) fn add(&mut self, input: Option<u64>, output: Option<u64>) {
+    /// Count one model call. What a call reports:
+    /// - input and output both: they are the spend, and a `total` that disagrees is ignored;
+    /// - only a total, or one of input/output and a larger total: what the total adds over the counters that are present
+    ///   goes in `unsplit` (spend is at least the total);
+    /// - nothing: nothing is added (unknown, not zero).
+    pub(crate) fn add_call(&mut self, input: Option<u64>, output: Option<u64>, total: Option<u64>) {
         fn plus(t: Option<u64>, n: Option<u64>) -> Option<u64> {
             match (t, n) {
                 (t, None) => t,
@@ -35,6 +46,12 @@ impl Spent {
         }
         self.input = plus(self.input, input);
         self.output = plus(self.output, output);
+        if input.is_none() || output.is_none() {
+            let known = input.unwrap_or(0).saturating_add(output.unwrap_or(0));
+            if let Some(extra) = total.filter(|t| *t > known).map(|t| t - known) {
+                self.unsplit = plus(self.unsplit, Some(extra));
+            }
+        }
     }
 }
 
@@ -53,7 +70,8 @@ pub trait BudgetPolicy {
     fn check(&mut self, spent: &Spent) -> BudgetDecision;
 }
 
-/// A cap on input plus output tokens. Unknown spend (`Spent::total() == None`) never stops a run.
+/// A cap on input plus output tokens (and any unsplit total). This policy itself does not stop on unknown spend
+/// (`Spent::total() == None`); the driver does, once a response reports no usage (`StopReason::UsageUnreported`).
 ///
 /// `Stop` when `total >= cap`; `Warn` when `total >= warn_at` (if set) and below the cap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

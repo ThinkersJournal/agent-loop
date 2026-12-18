@@ -133,6 +133,8 @@ pub struct Driver<M, T, S> {
     summary: Option<(Summarise, SummaryState)>,
     sink: Option<Box<dyn EventSink>>,
     budget: Option<(Box<dyn BudgetPolicy>, Spent)>,
+    allow_unreported: bool,
+    unreported: bool,
     resumed: bool,
 }
 
@@ -158,6 +160,8 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
             summary: None,
             sink: None,
             budget: None,
+            allow_unreported: false,
+            unreported: false,
             resumed: false,
         }
     }
@@ -303,6 +307,7 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
             .finish()
             .await
             .map_err(|e| rerr("summary finish", &e))?;
+        self.count_usage(&response.usage);
         self.emit(Event::Usage {
             input: response.usage.input_tokens,
             output: response.usage.output_tokens,
@@ -363,9 +368,28 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
         self.budget = Some((Box::new(policy), carried));
     }
 
+    /// Keep a capped run going even when a model response reports no usage at all. **Risk: such a provider's spend is never counted, so the cap cannot hold.**
+    /// Without this, a run under a budget stops (`StopReason::UsageUnreported`) at the next boundary after the first response that reports none.
+    pub fn allow_unreported_usage(&mut self) {
+        self.allow_unreported = true;
+    }
+
     /// The running total the budget has seen (carried plus this driver's calls), or `None` when no budget is installed.
     pub fn spent(&self) -> Option<Spent> {
         self.budget.as_ref().map(|(_, s)| *s)
+    }
+
+    /// Count a call's reported usage toward the budget (if one is installed), whichever fields the provider filled in.
+    fn count_usage(&mut self, usage: &rig_core::completion::Usage) {
+        if let Some((_, spent)) = &mut self.budget {
+            if usage.input_tokens.is_none()
+                && usage.output_tokens.is_none()
+                && usage.total_tokens.is_none()
+            {
+                self.unreported = true;
+            }
+            spent.add_call(usage.input_tokens, usage.output_tokens, usage.total_tokens);
+        }
     }
 
     fn wrap_up(&mut self, why: StopReason) {
@@ -380,9 +404,6 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
     }
 
     fn emit(&mut self, event: Event) {
-        if let (Event::Usage { input, output }, Some((_, spent))) = (&event, &mut self.budget) {
-            spent.add(*input, *output);
-        }
         if let Some(s) = &mut self.sink {
             s.emit(event);
         }
@@ -500,6 +521,10 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                         self.wrap_up(StopReason::Soft);
                         return Ok(End::Stopped);
                     }
+                    if self.budget.is_some() && self.unreported && !self.allow_unreported {
+                        self.wrap_up(StopReason::UsageUnreported);
+                        return Ok(End::Stopped);
+                    }
                     if let Some((policy, spent)) = &mut self.budget {
                         match policy.check(spent) {
                             BudgetDecision::Continue => {}
@@ -564,6 +589,7 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                         }
                     }
                     let response = stream.finish().await.map_err(|e| rerr("finish", &e))?;
+                    self.count_usage(&response.usage);
                     self.emit(Event::Usage {
                         input: response.usage.input_tokens,
                         output: response.usage.output_tokens,

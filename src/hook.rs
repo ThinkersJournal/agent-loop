@@ -70,6 +70,9 @@ pub enum StopReason {
     Hook(String),
     /// A [`BudgetPolicy`](crate::BudgetPolicy) said stop.
     Budget(String),
+    /// A run under a budget got a model response that reported no usage at all, so its spend is unknown and the cap cannot hold.
+    /// Opt out with `Driver::allow_unreported_usage`.
+    UsageUnreported,
 }
 
 /// Host-supplied call-outs. All methods default to doing nothing.

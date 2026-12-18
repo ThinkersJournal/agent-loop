@@ -7,7 +7,7 @@ and a `SessionStore`, with a durable `Inbox`, typed `Event`s, `Hook`s, a `Contex
 workspace modes and change-set write-back that `docs/SANDBOX.md` describes. The run handle (`Run`) and its settings
 (`RunConfig`) are our own types.
 
-**Try it:** `cargo run --example quickstart` drives a `Driver` over a scripted model and one tool, with a token cap (`examples/quickstart.rs`; the model is rig-core's test mock, so nothing leaves the machine). A `Model` of your own wraps a rig provider: `ModelStream::from_rig(provider.stream(request.into_rig())?)`. A model that is not rig's cannot yet build a `ModelStream`. **A budget cap needs input and output counts:** a provider that reports only a total gives unknown spend, and `TokenCap` never stops on unknown.
+**Try it:** `cargo run --example quickstart` drives a `Driver` over a scripted model and one tool, with a token cap (`examples/quickstart.rs`; the model is rig-core's test mock, so nothing leaves the machine). A `Model` of your own wraps a rig provider: `ModelStream::from_rig(provider.stream(request.into_rig())?)`. A model that is not rig's cannot yet build a `ModelStream`. **A budget cap counts what the provider reports:** input and output, or a total when they are absent (see **Budget cap** below).
 
 **Saved sessions are engine-specific.** What a `SessionStore` holds is rig-agent's serialised run, in its own format version, so
 a session saved by this driver cannot be resumed by a driver built on another engine. A fallback to goose-agent would cover new
@@ -20,6 +20,8 @@ record is stored through PersistAnt with a hash, so a record damaged by a crash 
 over PersistAnt `fs` a record is not promised to survive a power cut. On **Unix and Windows**, a host that opens a backend meeting
 `durable_records_needs()` (PersistAnt 0.29.6's `fs-durable`) and passes it to `RegistryBlobs` gets records, snapshots and messages that
 survive a power cut at the scope PersistAnt tested: ext4 in a Hyper-V guest, and NTFS (3 of 3 cuts held in 2 runs, with a working control: unflushed data was lost 300 of 300). Not shown: the flush's own effect on NTFS; host power loss, the disk's cache and ReFS are not covered; macOS is unverified. A lost final record cannot be detected.
+
+**Budget cap:** `Driver::set_budget` with a `TokenCap` stops a run (saved, resumable) at a model-call boundary once input plus output, or a reported total, reaches the cap; a capped run also stops after the first response that reports no usage at all (`StopReason::UsageUnreported`), unless the host calls `Driver::allow_unreported_usage`, which keeps it running but means that provider's spend is never counted.
 
 **Sessions and inbox through PersistAnt:** `BlobStore` (a `SessionStore`) and `BlobInbox` (an `Inbox`) work over any `KeyedBlobs`
 (PersistAnt `fs` with the `persistant` feature). Values are hash-checked; a damaged snapshot fails closed until `BlobStore::clear_torn`,

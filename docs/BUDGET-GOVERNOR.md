@@ -46,6 +46,10 @@ that the fleet policy itself (who gets how much, per day or week) stays with lay
 - Limits are on tokens in, tokens out and an optional money figure. Token fields are `Option`: a provider that reports none
   gives `None`, which is unknown, not 0 (same rule as `Cost::Unknown`). Cache read/write counts are not modelled (`Event::Usage`
   carries `input` and `output` only); a cache-aware cap is a later decision, not part of this slice.
+- **What a call's usage counts as (cluster-PM decision 2026-12-18, pm-ants; the PM told by pm-ants):** input and output both
+  reported: they are the spend, and a total that disagrees is ignored. Only a total, or one counter and a larger total: spend is at
+  least the total, so what it adds over the counters present is counted as `Spent::unsplit`. Nothing reported: nothing added. **Open
+  ruling: a run under a budget whose provider reports no usage at all has unknown spend, which a cap cannot hold. the PM's ruling "c", as pm-ants relayed it 2026-12-18 (PM FIX tpyc34-12xo-fo; this lane has not seen it): "a CAPPED run STOPS after the first response that reports no usage, with a clear stop reason (named variant); opt-out by a NAMED driver option for providers known to report nothing". So the driver stops (`StopReason::UsageUnreported`) at the next boundary after the first such response, unless the host calls `Driver::allow_unreported_usage`. (No line of this note says unknown spend must never stop a run; section 3 says only that unknown is "not 0".)
 - **Overshoot:** the check runs after a model response, so a run can exceed a cap by one turn plus that turn's tool batch
   (a soft stop finishes the batch). A cap is a ceiling with that slack, not a hard limit.
 - **Resume:** usage is not carried across a resume today. `Event::Usage` is emitted per response and no saved state holds a
