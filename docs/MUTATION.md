@@ -53,6 +53,9 @@ This is the mutation run, as opposed to the hand-picked rows above. One file per
 | `src/secretpolicy.rs` | 26 | 21 | 0 | 2 | 3 |
 | `src/blobinbox.rs` | 33 | 31 | 0 | 2 | 0 |
 | `src/workspace.rs` | 15 | 11 | 2 | 2 | 0 |
+| `src/driver.rs` | 83 | 50 | 13 | 20 | 0 |
+| `src/context.rs` | 9 | 7 | 1 | 1 | 0 |
+| `src/control.rs` | 16 | 10 | 2 | 4 | 0 |
 
 ### Missed, by name, and what was done
 
@@ -70,7 +73,30 @@ This is the mutation run, as opposed to the hand-picked rows above. One file per
 - `src/workspace.rs:62:9: replace <impl fmt::Display for PolicyError>::fmt -> fmt::Result with Ok(Default::default())`
 - `src/workspace.rs:203:9: replace <impl fmt::Display for SandboxError>::fmt -> fmt::Result with Ok(Default::default())`
 
+- `src/driver.rs:233:39: replace || with && in Driver<M, T, S>::summarise_context`
+- `src/driver.rs:233:28: replace + with * in Driver<M, T, S>::summarise_context`
+- `src/driver.rs:270:27: replace match guard Arc::ptr_eq(last, &prompt) || **last == *prompt with true in Driver<M, T, S>::summarise_context`
+- `src/driver.rs:270:54: replace || with && in Driver<M, T, S>::summarise_context`
+- `src/driver.rs:270:64: replace == with != in Driver<M, T, S>::summarise_context`
+- `src/driver.rs:278:37: replace - with + in Driver<M, T, S>::summarise_context`
+- `src/driver.rs:278:37: replace - with / in Driver<M, T, S>::summarise_context`
+- `src/driver.rs:344:27: replace match guard Arc::ptr_eq(last, &prompt) || **last == *prompt with true in Driver<M, T, S>::shape_context`
+- `src/driver.rs:344:54: replace || with && in Driver<M, T, S>::shape_context`
+- `src/driver.rs:344:64: replace == with != in Driver<M, T, S>::shape_context`
+- `src/driver.rs:506:46: replace + with * in Driver<M, T, S>::drive_steps`
+- `src/driver.rs:701:64: replace + with - in splice_injected`
+- `src/driver.rs:701:64: replace + with * in splice_injected`
+- `src/context.rs:40:29: replace + with * in <impl ContextPolicy for KeepRecent>::shape`
+- `src/control.rs:57:9: replace RunControl::stop_requested -> bool with true`
+- `src/control.rs:57:9: replace RunControl::stop_requested -> bool with false`
+
 Each missed mutant got a test: `src/networkpolicy.rs` tests for host validation and for empty allow/deny lists; `tests/pathpolicy.rs`, `tests/commandpolicy.rs` and `tests/workspace.rs` for error text, program names (`svn push` is not `git push`; path, case and `.exe`/`.cmd`/`.bat`/`.com` of the same program are) and assignment prefixes (`1A=x`, `a-b=x` and `=x` are not assignments). The unmutated code already behaved as these tests require; what was missing was a test that fails when the code does not.
+
+Second batch (`driver`, `context`, `control`, 16 missed). Tests added: `RunControl::stop_requested` follows `stop_soft`; an injected message sits after the first prompt, in the order given, and before the later tool call (`tests/control.rs`); `KeepRecent` with no head and a short transcript changes nothing; a policy may return an equal copy of the prompt; a policy that drops a later turn's prompt but keeps older messages is refused with the prompt message (`tests/context.rs`); the exact `dropped`/`kept` of each `Compacted` after a summary (`tests/summary.rs`). Filtered re-runs: `control` and `context` all caught; `driver` (`summarise_context`, `shape_context`, `drive_steps`, `splice_injected`): 48 mutants, 28 caught, 14 unviable, **6 missed**, then `shape_context` alone after the last test: 10 mutants, 6 caught, 4 unviable, 0 missed.
+
+**Still missed (5, in `summarise_context`), not killed:**
+- `src/driver.rs:270` (three mutants: guard replaced with `true`, `||` with `&&`, `==` with `!=`): the guard checks that the summarised transcript still ends with the turn's prompt. By construction it always does (the transcript is built from `all`, whose last element is the prompt clone, so `Arc::ptr_eq` is true), so these mutants cannot change behaviour and the error arm is unreachable. That is reasoning from the code, not a test; the guard is defensive. Not killed.
+- `src/driver.rs:233` (`+` with `*`, `||` with `&&` in `len <= head + tail || start <= head`): the second condition appears to cover the first except where pairing moves the start forward; I did not construct such a transcript. Not killed, not shown equivalent.
 
 ### Timeouts, by name (secretpolicy)
 
@@ -88,8 +114,8 @@ A filtered re-run (`-F` on the functions that had a miss, same settings) on the 
 - `src/commandpolicy.rs`: 12 mutants tested in 6m: 11 caught, 1 unviable
 - `src/workspace.rs`: 6 mutants tested in 4m: 5 caught, 1 unviable
 
-These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Only these seven files have been through `cargo mutants`. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
+These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Only these ten files have been through `cargo mutants`. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
 
 ## Not yet run
 
-By hand or by `cargo mutants`: `context`, `control`, `events`, `hook`, `inbox`, `message`, `names`, `run`, `store`, `tooldef`, `lib`, and `driver` apart from the usage counting. Largest risk first: `driver`, `context`, `control`. Add rows rather than reading the tables as a verdict on a file.
+By hand or by `cargo mutants`: `events`, `hook`, `inbox`, `message`, `names`, `run`, `store`, `tooldef`, `lib`, and `driver` was run whole but its 5 misses above remain. `src/budget.rs` has hand-picked rows only. Add rows rather than reading the tables as a verdict on a file.
