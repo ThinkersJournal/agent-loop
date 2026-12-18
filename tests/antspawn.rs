@@ -276,3 +276,78 @@ fn exec_in_sends_a_cwd_only_when_given_and_surfaces_a_refusal() {
     assert_eq!(sent[0]["cwd"], "sub/dir");
     assert_eq!(sent[1]["cwd"], "C:\\");
 }
+
+/// A fake that applies AntSpawn's `cwd` rule as relayed by pm-ants (antspawn source 7b914af, not
+/// re-run): relative to the session workspace only; absolute paths, drive letters and `..` are
+/// refused with an error reply. Not a real session.
+struct RuleFake {
+    sent: Vec<String>,
+    reply: Option<String>,
+}
+
+fn cwd_allowed(cwd: &str) -> bool {
+    let p = cwd.replace('\\', "/");
+    let drive = p.as_bytes().get(1) == Some(&b':');
+    !(p.starts_with('/') || drive || p.split('/').any(|c| c == ".."))
+}
+
+impl Lines for RuleFake {
+    fn send(&mut self, line: &str) -> Result<(), String> {
+        self.sent.push(line.to_string());
+        let v: Value = serde_json::from_str(line).unwrap();
+        let id = v["id"].as_u64().unwrap();
+        self.reply = Some(match v["cwd"].as_str() {
+            Some(c) if !cwd_allowed(c) => format!(
+                r#"{{"op":"error","id":{id},"message":"cwd must be relative to the workspace"}}"#
+            ),
+            _ => format!(
+                r#"{{"op":"exec","id":{id},"status":"exited","exit_code":0,"stdout":"","stderr":""}}"#
+            ),
+        });
+        Ok(())
+    }
+    fn recv(&mut self) -> Result<Option<String>, String> {
+        Ok(self.reply.take())
+    }
+}
+
+#[test]
+fn exec_in_surfaces_a_refused_cwd_and_does_not_retry_without_it() {
+    for bad in [
+        "/etc",
+        "C:\\Windows",
+        "c:/x",
+        "..",
+        "a/../../b",
+        "\\\\srv\\share",
+    ] {
+        let mut s = AntSpawnSession::new(
+            RuleFake {
+                sent: vec![],
+                reply: None,
+            },
+            WorkspaceMode::CopyBack,
+        );
+        assert_eq!(
+            s.exec_in(&["x".into()], Some(bad)),
+            Err(SessionError::Refused(
+                "cwd must be relative to the workspace".into()
+            )),
+            "{bad}"
+        );
+        // One request, still carrying the refused cwd: not swallowed, not retried as no-cwd.
+        assert_eq!(s.lines().sent.len(), 1, "{bad}");
+        assert!(s.lines().sent[0].contains("\"cwd\""), "{bad}");
+    }
+    // Positive control: the same fake accepts relative paths and no cwd.
+    let mut s = AntSpawnSession::new(
+        RuleFake {
+            sent: vec![],
+            reply: None,
+        },
+        WorkspaceMode::CopyBack,
+    );
+    assert!(s.exec_in(&["x".into()], Some("sub/dir")).is_ok());
+    assert!(s.exec_in(&["x".into()], None).is_ok());
+    assert!(s.exec(&["x".into()]).is_ok());
+}
