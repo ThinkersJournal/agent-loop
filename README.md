@@ -7,6 +7,8 @@ and a `SessionStore`, with a durable `Inbox`, typed `Event`s, `Hook`s, a `Contex
 workspace modes and change-set write-back that `docs/SANDBOX.md` describes. The run handle (`Run`) and its settings
 (`RunConfig`) are our own types.
 
+**Try it:** `cargo run --example quickstart` drives a `Driver` over a scripted model and one tool, with a token cap (`examples/quickstart.rs`; the model is rig-core's test mock, so nothing leaves the machine). A `Model` of your own wraps a rig provider: `ModelStream::from_rig(provider.stream(request.into_rig())?)`. A model that is not rig's cannot yet build a `ModelStream`. **A budget cap needs input and output counts:** a provider that reports only a total gives unknown spend, and `TokenCap` never stops on unknown.
+
 **Saved sessions are engine-specific.** What a `SessionStore` holds is rig-agent's serialised run, in its own format version, so
 a session saved by this driver cannot be resumed by a driver built on another engine. A fallback to goose-agent would cover new
 sessions only. The traits `Model` and `ContextPolicy` still name rig-core types; `docs/WRAP.md` says what wrapping
