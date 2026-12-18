@@ -1,6 +1,6 @@
 # Budget governor (layer H, enforced at C and G): design note
 
-Status: **APPROVED AS AMENDED** (PM, relayed by pm-ants 2026-12-17). Slice 1 (the in-run token cap, job 1) is built:
+Status: **approved as amended, per pm-ants' relay (synapse, 2026-12-17) of PM TASK tpyc34-12xo-c1; this lane has not seen the PM's own message.** Slice 1 (the in-run token cap, job 1) is built:
 `src/budget.rs`, `cargo test --test budget`. Nothing is always-on. The six points: (0) the governor is agent-loop's; (1) the first slice is the in-run
 cap: `BudgetPolicy` (`Continue`, `Warn`, `Stop`), tokens in and out as `Option`, stop through the existing soft stop, evaluated at turn
 boundaries, no background task, overshoot by one turn documented; (2) money is out of the first slice, off by default, only provider-reported
