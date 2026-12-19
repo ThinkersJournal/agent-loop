@@ -468,7 +468,7 @@ fn any_one_kind_of_damage_is_enough_to_say_the_records_are_not_intact() {
         ..ResumeFacts::default()
     };
     let gaps = ResumeFacts {
-        gaps: vec![2..=2],
+        gaps: one(2..=2),
         ..ResumeFacts::default()
     };
     let unknown = ResumeFacts {
