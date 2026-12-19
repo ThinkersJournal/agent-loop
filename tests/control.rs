@@ -183,3 +183,39 @@ async fn soft_stop_finishes_the_batch_saves_and_resumes_with_the_queued_message(
     assert_eq!(d2.tools.runs, 0);
     assert!(requests_text(&m2)[0].contains("QUEUED-AT-STOP"));
 }
+
+#[test]
+fn stop_requested_follows_stop_soft() {
+    let c = RunControl::default();
+    assert!(!c.stop_requested());
+    c.stop_soft();
+    assert!(c.stop_requested());
+    // A clone shares the flag.
+    assert!(c.clone().stop_requested());
+}
+
+#[tokio::test]
+async fn an_injected_message_is_placed_after_the_first_prompt_and_in_the_order_given() {
+    let m = two_turns();
+    let mut d = Driver::new("s", m.clone(), Ping::plain(), MemoryStore::new(), spec());
+    d.control().inject("INJECTED-A");
+    d.control().inject("INJECTED-B");
+    let mut run = d.open("first question", 4).unwrap();
+    d.drive(&mut run).await.unwrap();
+    let reqs = requests_text(&m);
+    let at = |r: &str, s: &str| r.find(s).unwrap_or_else(|| panic!("{s} missing in {r}"));
+    for (turn, r) in reqs.iter().enumerate() {
+        assert!(
+            at(r, "first question") < at(r, "INJECTED-A")
+                && at(r, "INJECTED-A") < at(r, "INJECTED-B"),
+            "turn {}: {r}",
+            turn + 1
+        );
+    }
+    // On the second turn the injected messages sit before the assistant's tool call and its result.
+    assert!(
+        at(&reqs[1], "INJECTED-B") < at(&reqs[1], "pong"),
+        "{}",
+        reqs[1]
+    );
+}

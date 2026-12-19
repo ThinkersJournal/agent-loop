@@ -261,3 +261,14 @@ fn status_folds_activity_and_keeps_unreported_tokens_unknown() {
     ]);
     assert_eq!((some.tokens_in, some.tokens_out), (Some(10), Some(7)));
 }
+
+#[test]
+fn model_calls_are_counted_one_per_call() {
+    let s = Status::from_events(&[
+        Event::ModelCall { turn: 1 },
+        Event::ModelCall { turn: 2 },
+        Event::ModelCall { turn: 3 },
+    ]);
+    assert_eq!(s.model_calls, 3);
+    assert_eq!(Status::from_events(&[]).model_calls, 0);
+}

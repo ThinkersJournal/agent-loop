@@ -247,3 +247,82 @@ fn a_failed_write_reports_what_was_applied_and_deletes_wait_until_after_writes()
     );
     assert!(real.files.contains_key("gone.rs"), "the delete had not run");
 }
+
+/// The holds a newly added file at `path` gets.
+fn added_holds(path: &str) -> Vec<Reason> {
+    let cs = diff(
+        &Tree::of(&[]).manifest(),
+        &Tree::of(&[(path, "x")]).manifest(),
+    );
+    cs.changes[0].holds.iter().copied().collect()
+}
+
+#[test]
+fn each_protected_name_and_each_build_script_name_is_held_for_its_own_reason() {
+    // Protected: a directory anywhere in the path, or one of the named files.
+    for p in [
+        ".git/config",
+        "a/.git/config",
+        ".github/workflows/x.yml",
+        ".claude/settings.json",
+        "pkg/hooks/pre-commit",
+        ".gitmodules",
+        "sub/.gitmodules",
+        ".gitattributes",
+        "sub/.GitAttributes",
+        "CLAUDE.md",
+    ] {
+        assert_eq!(added_holds(p), [Reason::Protected], "{p}");
+    }
+    // Build scripts: the named files at any depth, a `.sh` under `scripts`, and CI files named `.gitlab-ci*`.
+    for p in [
+        "build.rs",
+        "x/build.rs",
+        "Makefile",
+        "GNUmakefile",
+        "package.json",
+        "justfile",
+        "build.gradle",
+        "scripts/run.sh",
+        "tools/scripts/run.sh",
+        ".gitlab-ci.yml",
+    ] {
+        assert_eq!(added_holds(p), [Reason::BuildScript], "{p}");
+    }
+    // Neither: a plain file, a `.sh` outside `scripts`, a file under `scripts` that is not `.sh`, a nested CLAUDE.md.
+    for p in [
+        "src/lib.rs",
+        "run.sh",
+        "tools/run.sh",
+        "scripts/notes.txt",
+        "sub/CLAUDE.md",
+        "gitlab-ci.yml",
+    ] {
+        assert!(added_holds(p).is_empty(), "{p}: {:?}", added_holds(p));
+    }
+}
+
+#[test]
+fn an_apply_error_says_what_went_wrong() {
+    assert_eq!(
+        ApplyError::Refused(vec!["../x".into()]).to_string(),
+        "refused paths: [\"../x\"]"
+    );
+    assert_eq!(
+        ApplyError::Unapproved(vec!["a".into(), "b".into()]).to_string(),
+        "not approved: [\"a\", \"b\"]"
+    );
+    assert_eq!(
+        ApplyError::WorkCopy("a.rs".into()).to_string(),
+        "working copy does not match the change set at a.rs"
+    );
+    assert_eq!(
+        ApplyError::Io {
+            path: "p".into(),
+            msg: "disk full".into(),
+            done: vec!["q".into(), "r".into()]
+        }
+        .to_string(),
+        "write failed at p: disk full (2 applied)"
+    );
+}

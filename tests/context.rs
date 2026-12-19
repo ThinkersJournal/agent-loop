@@ -172,7 +172,7 @@ async fn a_policy_that_drops_the_prompt_is_an_error() {
     let mut run = d.open("TASK-PROMPT", 8).unwrap();
     let err = d.drive(&mut run).await.unwrap_err();
     assert!(
-        matches!(&err, DriverError::Run(m) if m.contains("prompt")),
+        matches!(&err, DriverError::Run(m) if m.contains("dropped the turn's prompt (it must stay last)")),
         "{err}"
     );
     assert!(m.0.requests().is_empty());
@@ -268,4 +268,52 @@ async fn passing_messages_through_a_policy_loses_nothing() {
         ("c1", "step")
     );
     assert_eq!((result.text.as_str(), result.is_error), ("RESULT-1", false));
+}
+
+/// Rebuilds the first turn's prompt as a new message with the same text, and passes everything else through.
+struct Rebuilds;
+impl ContextPolicy for Rebuilds {
+    fn shape(&mut self, t: &[Message]) -> Option<Vec<Message>> {
+        (t.len() == 1).then(|| vec![Message::user(t[0].text())])
+    }
+}
+
+#[tokio::test]
+async fn a_policy_may_return_an_equal_copy_of_the_prompt() {
+    let m = four_calls();
+    let mut d = Driver::new("s", m.clone(), Step::default(), MemoryStore::new(), spec());
+    d.set_context_policy(Rebuilds);
+    let mut run = d.open("TASK-PROMPT", 8).unwrap();
+    d.drive(&mut run).await.unwrap();
+    assert_eq!(m.0.requests().len(), 4);
+}
+
+#[test]
+fn keep_recent_with_no_head_and_a_short_transcript_changes_nothing() {
+    // `head + tail` is 3 and the transcript has 2 messages: nothing to cut (and no arithmetic on `len - tail`).
+    let t = [Message::user("a"), Message::user("b")];
+    assert!(KeepRecent { head: 0, tail: 3 }.shape(&t).is_none());
+}
+
+/// Leaves the first call alone, then drops the prompt but keeps older messages (so what it returns is not empty).
+struct DropsPromptLater;
+impl ContextPolicy for DropsPromptLater {
+    fn shape(&mut self, t: &[Message]) -> Option<Vec<Message>> {
+        (t.len() > 1).then(|| t[..t.len() - 1].to_vec())
+    }
+}
+
+#[tokio::test]
+async fn a_policy_that_drops_a_later_prompt_but_keeps_older_messages_is_an_error() {
+    let m = four_calls();
+    let mut d = Driver::new("s", m.clone(), Step::default(), MemoryStore::new(), spec());
+    d.set_context_policy(DropsPromptLater);
+    let mut run = d.open("TASK-PROMPT", 8).unwrap();
+    let err = d.drive(&mut run).await.unwrap_err();
+    assert!(
+        matches!(&err, DriverError::Run(m) if m.contains("dropped the turn's prompt (it must stay last)")),
+        "{err}"
+    );
+    // The first call went out; the second was refused before reaching the model.
+    assert_eq!(m.0.requests().len(), 1);
 }

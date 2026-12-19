@@ -132,3 +132,19 @@ fn approved_bind_opens_bind() {
     assert_eq!(w.mode, WorkspaceMode::Bind);
     assert_eq!(sb.attempts, [WorkspaceMode::Bind]);
 }
+
+#[test]
+fn the_errors_say_what_went_wrong() {
+    assert_eq!(
+        PolicyError::Toml("bad key".into()).to_string(),
+        "policy file: bad key"
+    );
+    assert_eq!(
+        PolicyError::UnknownMode("both".into()).to_string(),
+        "unknown workspace mode \"both\" (expected \"copy-back\" or \"bind\")"
+    );
+    assert_eq!(
+        SandboxError::Unmet("workspace mode bind".into()).to_string(),
+        "sandbox cannot provide: workspace mode bind"
+    );
+}

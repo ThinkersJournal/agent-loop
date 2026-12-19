@@ -212,3 +212,17 @@ fn durable_inject_without_an_inbox_is_an_error_not_a_silent_drop() {
         Err(InboxError::Backend(_))
     ));
 }
+
+#[test]
+fn ids_count_up_from_one_per_session_and_the_error_names_its_kind() {
+    let inbox = MemoryInbox::new();
+    assert_eq!(inbox.append("s", "a").unwrap(), 1);
+    assert_eq!(inbox.append("s", "b").unwrap(), 2);
+    assert_eq!(inbox.append("s", "c").unwrap(), 3);
+    // Another session has its own count.
+    assert_eq!(inbox.append("t", "a").unwrap(), 1);
+    assert_eq!(
+        InboxError::Backend("disk full".into()).to_string(),
+        "inbox backend: disk full"
+    );
+}

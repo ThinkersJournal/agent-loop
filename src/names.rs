@@ -21,3 +21,41 @@ pub(crate) fn encode(session: &str) -> Option<String> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::encode;
+
+    #[test]
+    fn lowercase_digits_dash_and_underscore_are_kept_and_everything_else_is_percent_encoded() {
+        assert_eq!(encode("abc-_09").as_deref(), Some("s_abc-_09"));
+        // Uppercase is encoded (case-insensitive file systems), and so are dots, spaces, `%` and non-ASCII bytes.
+        assert_eq!(encode("A").as_deref(), Some("s_%41"));
+        assert_eq!(encode("a.b").as_deref(), Some("s_a%2Eb"));
+        assert_eq!(encode("a b").as_deref(), Some("s_a%20b"));
+        assert_eq!(encode("%").as_deref(), Some("s_%25"));
+        assert_eq!(encode("é").as_deref(), Some("s_%C3%A9"));
+        // Each of the four kept classes on its own, so none can be dropped or widened unnoticed.
+        for (s, want) in [
+            ("a", "s_a"),
+            ("z", "s_z"),
+            ("0", "s_0"),
+            ("9", "s_9"),
+            ("-", "s_-"),
+            ("_", "s__"),
+        ] {
+            assert_eq!(encode(s).as_deref(), Some(want), "{s}");
+        }
+        for (s, want) in [
+            ("`", "s_%60"),
+            ("{", "s_%7B"),
+            ("/", "s_%2F"),
+            (":", "s_%3A"),
+            (".", "s_%2E"),
+            ("`", "s_%60"),
+        ] {
+            assert_eq!(encode(s).as_deref(), Some(want), "{s}");
+        }
+        assert_eq!(encode(""), None);
+    }
+}

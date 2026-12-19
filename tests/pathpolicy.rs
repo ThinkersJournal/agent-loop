@@ -236,3 +236,15 @@ fn examples_are_checked_at_load_and_stay_optional() {
         Err(PathPolicyError::Rule(_))
     ));
 }
+
+#[test]
+fn an_error_says_which_kind_it_is_and_carries_its_message() {
+    assert_eq!(
+        PathPolicyError::Toml("bad key".into()).to_string(),
+        "policy file: bad key"
+    );
+    assert_eq!(
+        PathPolicyError::Rule("no hosts".into()).to_string(),
+        "policy path rule: no hosts"
+    );
+}
