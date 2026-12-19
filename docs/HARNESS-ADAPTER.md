@@ -160,8 +160,18 @@ The wrap-up (HANDOFF-style) is a **hook the host supplies**, not something the l
 ## 7. What I did not verify
 
 - Claude Code's own cost reporting (above) and any internals (closed source).
-- codex app-server method list, soft-stop and cost support; goose-sdk beyond crate names.
+- codex app-server request payloads and goose's base ACP methods (only method names were read, below); whether either enforces a spend cap.
 - Synapse's current command surface beyond the documents cited and the MCP tool list; the Synapse README on `main` is
   marketing text and was not used.
 - That any of this compiles or has been prototyped. No code beyond the seed.
 - AgentLife and Synapse refs are those fetched at the start of this note; either may have moved since.
+
+## 8. Method lists, read 2026-12-19 (names only, not payload schemas)
+
+Sources, read through the GitHub API as files at a commit, not run:
+
+- **codex app-server**: `codex-rs/app-server-protocol/schema/json/ClientRequest.json` at openai/codex `8aedba0c` lists 111 client request methods. The ones that matter here: `initialize`; `thread/start`, `thread/resume`, `thread/fork`, `thread/list`, `thread/read`; `turn/start`, `turn/steer` (adds input to a running turn), `turn/interrupt`; `thread/compact/start`; `thread/inject_items`; `account/usage/read` and `account/rateLimits/read` (usage and rate limits are readable, per account); `thread/goal/set`, `thread/goal/get` and `thread/goal/clear` (what a goal carries, and whether it limits spend, was not read); `command/exec` with `write`, `resize` and `terminate`; `thread/approveGuardianDeniedAction`. I saw no method whose name says it sets a token or money cap on a thread.
+- **goose**: `crates/goose/acp-meta.json` at aaif-goose/goose `d7dcf763` lists 112 custom methods, all under `_goose/unstable/`, and two notifications (`session/update`, `providers/authentication/device-code`). The ones that matter here: `session/steer`, `session/working-dir/update`, `session/system-prompt/set`, `session/export`, `session/import`, `context/report`, `tools/call`, `tools/permissions/set`, `providers/*`. The core session methods (prompt, cancel, new, load) are Agent Client Protocol's own and are not in this list; they were not read. The crate called `goose-sdk` in section 4 is not in that tree: the wire types are in `crates/goose-acp-types` (`custom_requests`, `custom_notifications`). I saw no method whose name says it sets a spend cap.
+
+What this changes: a wrapper for a codex or goose session could soft-stop (interrupt, steer) and read usage without owning the engine, but a spend cap would have to be enforced by the wrapper from what `account/usage/read` or the goose usage events report, not by the harness. That is a reading of method names; no payload was read and nothing was run.
+
