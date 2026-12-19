@@ -52,7 +52,7 @@ Ruled by CireSnave 2026-11-06 (board 373 Q2), verbatim: *"373: B1 and B2.  I'd l
 | Drives rig-agent's serialisable, sans-I/O run state machine behind our own `Driver`/`Model`/`ToolHost`/`SessionStore` | `cargo test --test mock_loop --test run` (against a mock model, not a live provider) |
 | Durable `Inbox`, typed `Event`s, `Hook`s, `ContextPolicy`, idempotency `Journal` | `cargo test --test inbox --test events --test hooks --test context --test journal` |
 | Workspace modes and change-set write-back | `cargo test --test workspace --test changeset --test writeback` |
-| Saved sessions are engine-specific | `cargo test --test control` saves and resumes a session (`soft_stop_finishes_the_batch_saves_and_resumes_with_the_queued_message`); the engine-specific format is rig-agent's (`docs/RIG-ASSESSMENT.md`); no test resumes one on another engine, so the "cannot" half is a statement of design, not a test |
+| Saved sessions are engine-specific | `cargo test --test control` saves and resumes a session (`soft_stop_finishes_the_batch_saves_and_resumes_with_the_queued_message`); the engine-specific format is rig-agent's (`docs/RIG-ASSESSMENT.md`); no test resumes one on another engine, so "engine-specific" is a statement of design, not a test; README and `src/run.rs` now word it that way |
 | A damaged record is reported as torn, never trusted | `cargo test --all-features --test records` |
 | A damaged snapshot fails closed until `BlobStore::clear_torn`; a damaged inbox message is skipped and listed by `BlobInbox::torn` | `cargo test --all-features --test blob_store --test blob_inbox` |
 | `BlobStore::save_journal`/`load_journal` keep the journal beside the snapshot | `cargo test --all-features --test blob_store` |

@@ -5,7 +5,7 @@
 //! creates a [`RunConfig`], gets a [`Run`] from `Driver::open`, and hands it back to `Driver::drive`; it never names a rig type.
 //!
 //! **A saved run is the engine's.** What `SessionStore` holds is rig-agent's serialised run (its own format version), so a session
-//! saved by this driver cannot be resumed by a driver built on another engine, whatever types wrap it. See `docs/WRAP.md`.
+//! saved by this driver is meant to be resumed by this driver only: it is not designed to be read by a driver built on another engine, whatever types wrap it (a design statement; no test resumes one elsewhere). See `docs/WRAP.md`.
 
 use rig_agent::run::{AgentRun, RunSpec};
 
