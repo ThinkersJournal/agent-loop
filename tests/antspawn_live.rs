@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Live test of the antspawn path against a real `spawn session` child process (ROADMAP W13).
 //!
-//! `#[ignore]`d on purpose: it needs a real `spawn` and no self-hosted runner exists yet, so the harness reports it as
+//! `#[ignore]`d as a stated last resort (CIRESNAVE-EXPECTATIONS 5.1g): it needs the real antspawn account on the box that runs
+//! it, and no runner has that account (a self-hosted job is undecided: antspawn rows 10, 11 and 30). Owner: the agent-loop lane
+//! writes it, the antspawn lane runs it. Detector: none yet; a self-hosted job that runs `--ignored` replaces this when it
+//! exists. This is the repo's only `#[ignore]`. It is `#[ignore]`d on purpose: it needs a real `spawn` and no self-hosted runner exists yet, so the harness reports it as
 //! **ignored**, never as passed. Run it with `AGENT_LOOP_LIVE_SPAWN` set to the path of the `spawn` executable, on a box with
 //! the antspawn runner installed (the antspawn lane runs it on request). Run with `--ignored` and the variable unset, it
 //! **fails** with a message saying so.
