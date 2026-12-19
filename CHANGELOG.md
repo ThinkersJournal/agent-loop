@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.10.0] — **BREAKING**: `RunConfig::max_turns` removed
+
+Removed `RunConfig::max_turns`; the turn limit is the argument to `Driver::open`. `tests/maxturns.rs` pins that the `open` argument is the limit. Callers drop the `.max_turns(n)` call from their `RunConfig`; `UPGRADING.md` has the entry.
+
 ## [0.9.3] — test: summary-call usage counts toward a token cap, and is tested; mutation ledger, UPGRADING, docs
 
 Adds tests that a summariser's model calls are counted in `Driver::spent()` and can reach a token cap that the main calls alone would not. Dropping the count at the summariser's call site made both new tests fail; dropping it at the main-turn site fails 10 existing budget tests. The `exec_in` refusal fake now also refuses an empty and any colon-bearing `cwd` and returns AntSpawn's observed refusal text. ROADMAP W12 records the antspawn lane's real copy-mode session on Windows (bind, Linux and macOS not run).
