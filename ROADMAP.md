@@ -42,7 +42,7 @@ Ruled by CireSnave 2026-11-06 (board 373 Q2), verbatim: *"373: B1 and B2.  I'd l
 | X1 | Wrap `Model`/`ToolHost`/`ContextPolicy` so rig-core types stop leaking (`docs/WRAP.md`, option C) | done as wrappers over rig's values; a non-rig `Model` cannot build a `ModelStream` yet | `cargo test --test context --test tooldef` |
 | X2 | Persist the summary across a resume | done: the host keeps `Driver::summary_cache` and gives it back with `restore_summary`; a cache that no longer matches the transcript is dropped. A crash during a drive loses it (the summary is written again) | `cargo test --test summary` |
 | X3 | Architecture declaration (`[architecture]`, 21 components, 4 layers) | done | `docs/ARCHITECTURE.md`; the portfolio CI job (CodeRipper 0.47.5 ARC rules) |
-| X4 | `RunConfig::max_turns`: decide whether it is wired to the run or removed (size S) | open | `Driver::open` carries the turn limit today: a run's limit is the `max_turns` argument of `open` (`tests/maxturns.rs`), and the `RunConfig` field reaches rig's request spec. Wiring it as a default needs `open` to take an optional limit, which is a breaking signature change; removing it is also breaking (pre-1.0 minor) and goes to the PM first. The rustdoc and the README say which limit applies. No behaviour change in the PR that adds this row | `cargo test --test maxturns` |
+| X4 | `RunConfig::max_turns` removed (size S) | done (PM ruling 2026-12-19) | the turn limit is the `max_turns` argument of `Driver::open` (`tests/maxturns.rs`); breaking, pre-1.0 minor | `cargo test --test maxturns` |
 
 ## README headline claims
 

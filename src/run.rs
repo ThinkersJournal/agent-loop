@@ -14,7 +14,6 @@ use rig_agent::run::{AgentRun, RunSpec};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunConfig {
     preamble: Option<String>,
-    max_turns: Option<usize>,
     max_tokens: Option<u64>,
     temperature: Option<f64>,
     additional_params: Option<serde_json::Value>,
@@ -28,13 +27,6 @@ impl RunConfig {
     /// The system prompt sent with every model call.
     pub fn preamble(mut self, text: impl Into<String>) -> Self {
         self.preamble = Some(text.into());
-        self
-    }
-
-    /// Kept in the request spec only: it does **not** limit a run. The limit is the `max_turns` argument of
-    /// [`Driver::open`](crate::Driver::open) (`tests/maxturns.rs`).
-    pub fn max_turns(mut self, n: usize) -> Self {
-        self.max_turns = Some(n);
         self
     }
 
@@ -58,7 +50,6 @@ impl RunConfig {
     pub(crate) fn to_spec(&self) -> RunSpec {
         let mut s = RunSpec::new();
         s.preamble = self.preamble.clone();
-        s.max_turns = self.max_turns;
         s.max_tokens = self.max_tokens;
         s.temperature = self.temperature;
         s.additional_params = self.additional_params.clone();

@@ -55,7 +55,7 @@ impl ToolHost for Bank {
 }
 
 fn spec() -> agent_loop::RunConfig {
-    agent_loop::RunConfig::new().max_turns(3)
+    agent_loop::RunConfig::new()
 }
 
 struct FailAfter<'a> {

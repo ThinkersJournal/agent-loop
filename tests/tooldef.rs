@@ -55,7 +55,7 @@ async fn drive(name: &'static str) -> (Result<(), DriverError>, Seen) {
         model,
         One(name),
         MemoryStore::default(),
-        RunConfig::new().max_turns(1),
+        RunConfig::new(),
     );
     let mut run = d.open("go", 1).unwrap();
     let out = d.drive(&mut run).await.map(|_| ());

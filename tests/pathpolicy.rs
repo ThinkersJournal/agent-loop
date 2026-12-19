@@ -192,7 +192,7 @@ async fn a_denied_call_never_reaches_the_tool_and_the_model_sees_why() {
         vec![E::text("done"), E::final_response_with_total_tokens(1)],
     ]));
     let calls = Arc::new(Mutex::new(Vec::new()));
-    let cfg = agent_loop::RunConfig::new().max_turns(5);
+    let cfg = agent_loop::RunConfig::new();
     let mut d = Driver::new("s", m.clone(), Edit(calls.clone()), MemoryStore::new(), cfg);
     d.set_hook(policy());
     let mut run = d.open("go", 5).unwrap();

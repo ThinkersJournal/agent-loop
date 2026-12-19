@@ -55,7 +55,7 @@ fn three_calls() -> Mock {
 }
 
 fn cfg() -> agent_loop::RunConfig {
-    agent_loop::RunConfig::new().max_turns(8)
+    agent_loop::RunConfig::new()
 }
 
 fn spent(total: u64) -> Spent {

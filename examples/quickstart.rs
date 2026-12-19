@@ -55,7 +55,7 @@ async fn main() {
         model,
         Clock,
         MemoryStore::new(),
-        RunConfig::new().max_turns(4),
+        RunConfig::new(),
     );
     let log = EventLog::default();
     driver.set_sink(log.clone());

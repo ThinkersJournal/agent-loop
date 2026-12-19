@@ -28,7 +28,7 @@ impl ToolHost for NoTools {
     }
 }
 fn spec() -> agent_loop::RunConfig {
-    agent_loop::RunConfig::new().max_turns(4)
+    agent_loop::RunConfig::new()
 }
 fn text_turn() -> Mock {
     Mock(MockCompletionModel::from_stream_turns([vec![

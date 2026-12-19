@@ -71,7 +71,7 @@ impl ToolHost for Ping {
 }
 
 fn spec() -> agent_loop::RunConfig {
-    agent_loop::RunConfig::new().max_turns(4)
+    agent_loop::RunConfig::new()
 }
 
 fn requests_text(m: &Mock) -> Vec<String> {
