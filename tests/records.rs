@@ -247,9 +247,12 @@ mod persist {
     struct Dir(std::path::PathBuf);
     impl Dir {
         fn new() -> Self {
+            // A counter, not the clock alone: tests started in one (coarse) clock tick must not share a directory.
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let p = std::env::temp_dir().join(format!(
-                "agent-loop-records-test-{}-{}",
+                "agent-loop-records-test-{}-{}-{}",
                 std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap()

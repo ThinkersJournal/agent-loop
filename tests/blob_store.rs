@@ -222,9 +222,13 @@ mod persist {
     struct Dir(std::path::PathBuf);
     impl Dir {
         fn new() -> Self {
+            // The clock alone is not unique: two tests started in the same clock tick (macOS has a coarse one) shared a
+            // directory and refused each other. A counter makes each directory this process creates its own.
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let p = std::env::temp_dir().join(format!(
-                "agent-loop-blobstore-test-{}-{}",
+                "agent-loop-blobstore-test-{}-{}-{}",
                 std::process::id(),
+                NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap()
