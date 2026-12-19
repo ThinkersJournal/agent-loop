@@ -2,16 +2,16 @@
 //! Live test of the antspawn path against a real `spawn session` child process (ROADMAP W13).
 //!
 //! `#[ignore]`d as a stated last resort (CIRESNAVE-EXPECTATIONS 5.1g): it needs the real antspawn account on the box that runs
-//! it, and no runner has that account (a self-hosted job is undecided: antspawn rows 10, 11 and 30). Owner: the agent-loop lane
-//! writes it, the antspawn lane runs it. Detector: the CI job `ignored tests are the declared set` (`tools/check-ignored.py`) lists the ignored
-//! tests and fails unless they are exactly this one (accepted as the 5.1g detector by the PM, 2026-12-19, on three conditions:
-//! reason string and owner here; a dated by-hand run on a stated cadence, below; counted in the lane's report). Cadence: the
-//! antspawn lane runs it on request for each agent-loop release that changes `src/antspawn.rs`, and at least monthly; the dated
-//! result goes in ROADMAP W13. it does not run it (that needs the account). A self-hosted job that runs
-//! `--ignored` would replace it. This is the repo's only `#[ignore]`. It is `#[ignore]`d on purpose: it needs a real `spawn` and no self-hosted runner exists yet, so the harness reports it as
-//! **ignored**, never as passed. Run it with `AGENT_LOOP_LIVE_SPAWN` set to the path of the `spawn` executable, on a box with
-//! the antspawn runner installed (the antspawn lane runs it on request). Run with `--ignored` and the variable unset, it
-//! **fails** with a message saying so.
+//! it, and no runner has that account. It is the repo's only `#[ignore]`. The harness reports it as **ignored**, never as
+//! passed; run with `--ignored` and `AGENT_LOOP_LIVE_SPAWN` unset, it **fails** with a message saying so.
+//!
+//! - Owner: the agent-loop lane writes it; the antspawn lane runs it on request (via pm-ants).
+//! - Detector (accepted by the PM, 2026-12-19): the CI job `ignored tests are the declared set` (`tools/check-ignored.py`) lists
+//!   the ignored tests and fails unless they are exactly this one. It does not run the test.
+//! - Cadence: a by-hand run for each agent-loop release that changes `src/antspawn.rs`, and at least monthly; the dated result
+//!   goes in ROADMAP W13.
+//!
+//! Run it with `AGENT_LOOP_LIVE_SPAWN` set to the path of the `spawn` executable, on a box with the antspawn runner installed.
 //!
 //! It covers what the fakes in `tests/antspawn.rs` cannot: `ChildLines` (the pipe: `send`, `recv`, `drop`) and the success
 //! path of `AntSpawnSandbox::open_session`. The session runs on a worker thread and the test waits at most 90 seconds for
