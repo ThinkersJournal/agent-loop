@@ -72,6 +72,7 @@ This is the mutation run, as opposed to the hand-picked rows above. One file per
 | `src/antspawn.rs` | 61 | 39 | 13 | 9 | 0 |
 | `src/budget.rs` | 17 | 15 | 0 | 2 | 0 |
 | `src/argtext.rs` | 4 | 4 | 0 | 0 | 0 |
+| `src/model.rs` | 10 | 2 | 2 | 6 | 0 |
 
 ### Missed, by name, and what was done
 
@@ -178,6 +179,17 @@ A filtered re-run (`-F` on the functions that had a miss, same settings) on the 
 - `src/workspace.rs`: 6 mutants tested in 4m: 5 caught, 1 unviable
 
 These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Twenty-six files were run through `cargo mutants`; for `hook` no mutant was viable (see below) and `lib` has no mutants, so 24 had at least one mutant tested. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
+
+## `model.rs`, and public names no test mentions (2026-12-19)
+
+`src/model.rs` (10 mutants, `cargo mutants` 27.1.0, `-j 1`, own copy and target directory, through `build-slot`): 2 caught, 6 unviable, **2 missed**, both on `ModelError`:
+
+- `src/model.rs:61:9`, `<impl Display for ModelError>::fmt` -> `Ok(Default::default())`
+- `src/model.rs:67:9`, `<impl Error for ModelError>::source` -> `None`
+
+Tests added (`tests/model_error.rs`): the display carries the provider's message; the source equals the provider error's own source, with a control that a JSON provider error has one, so `None` is told apart. Filtered re-run (`-F ModelError`) with these tests: queued for a mutation slot, result not yet seen (the tests pass, and each mutant's effect is what they assert on).
+
+Public names in `src/lib.rs` with no word match in `tests/` or `examples/` (word search over `git ls-files`; control: `Driver` matches, a made-up name does not): 16 of 128. `ApprovalStore`, `Change`, `EventSink`, `ExecResult`, `FileStamp`, `Ledger`, `LedgerLine`, `MessageToolCall`, `MessageToolResult`, `NetworkPolicy`, `NetworkPolicyError`, `Recorded`, `ResumeReport`, `SecretPolicy`, `SecretPolicyError`, `Stored`. `NetworkPolicy` and `SecretPolicy` (and their errors) have unit tests inside `src/`. For the other names this lane has **not** checked whether tests reach them indirectly (as a return or field type of something a test calls); a name with no word match is a pointer, not a gap.
 
 ## `hook`: not covered by `cargo mutants`, tested by hand
 
