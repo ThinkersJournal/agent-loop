@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Live test of the antspawn path against a real `spawn session` child process (ROADMAP W13).
 //!
-//! Opt-in: set `AGENT_LOOP_LIVE_SPAWN` to the path of the `spawn` executable. When it is unset the test prints
-//! `SKIPPED: AGENT_LOOP_LIVE_SPAWN unset` and returns; **a skip is not a pass**. It is never part of default CI and is run
-//! by the antspawn lane on request, on a box with the antspawn runner installed.
+//! `#[ignore]`d on purpose: it needs a real `spawn` and no self-hosted runner exists yet, so the harness reports it as
+//! **ignored**, never as passed. Run it with `AGENT_LOOP_LIVE_SPAWN` set to the path of the `spawn` executable, on a box with
+//! the antspawn runner installed (the antspawn lane runs it on request). Run with `--ignored` and the variable unset, it
+//! **fails** with a message saying so.
 //!
 //! It covers what the fakes in `tests/antspawn.rs` cannot: `ChildLines` (the pipe: `send`, `recv`, `drop`) and the success
-//! path of `AntSpawnSandbox::open_session`.
+//! path of `AntSpawnSandbox::open_session`. The session runs on a worker thread and the test waits at most 90 seconds for
+//! it, so a wedged `spawn`, or a pipe that sent nothing, fails the test instead of hanging it.
 //!
-//! Run: `AGENT_LOOP_LIVE_SPAWN=<path to spawn.exe> cargo test --test antspawn_live -- --nocapture`
-//! Expected output shape: the line `LIVE: opened copy-back session`, then `LIVE: exec exited 0, stdout contains the echo`,
-//! `LIVE: changes staged made.txt`, `LIVE: closed`, and `test result: ok. 1 passed`.
+//! Run: `AGENT_LOOP_LIVE_SPAWN=<path to spawn.exe> cargo test --test antspawn_live -- --ignored --nocapture`
+//! Expected output shape: the lines `LIVE: opened copy-back session`, `LIVE: exec exited 0, stdout contains the echo`,
+//! `LIVE: changes staged made.txt, host root untouched`, `LIVE: closed`, and `test result: ok. 1 passed`.
 
 use agent_loop::{AntSpawnSandbox, Sandbox, SandboxError, Workspace, WorkspaceMode};
 
@@ -18,12 +20,32 @@ fn cmd(words: &[&str]) -> Vec<String> {
     words.iter().map(|w| w.to_string()).collect()
 }
 
+const WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+
 #[test]
+#[ignore = "needs a real spawn: set AGENT_LOOP_LIVE_SPAWN and run with -- --ignored --nocapture"]
 fn a_real_spawn_session_opens_runs_a_command_stages_a_change_and_closes() {
-    let Some(spawn) = std::env::var_os("AGENT_LOOP_LIVE_SPAWN") else {
-        println!("SKIPPED: AGENT_LOOP_LIVE_SPAWN unset");
-        return;
-    };
+    let spawn = std::env::var_os("AGENT_LOOP_LIVE_SPAWN").expect(
+        "AGENT_LOOP_LIVE_SPAWN is unset: this test needs the path of a real spawn executable",
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        live(spawn);
+        let _ = tx.send(());
+    });
+    match rx.recv_timeout(WAIT) {
+        Ok(()) => worker.join().unwrap(),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            panic!("no result within {WAIT:?}: a wedged spawn, or a request that was never sent")
+        }
+        // The worker ended without sending: it panicked; show why.
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(worker.join().unwrap_err())
+        }
+    }
+}
+
+fn live(spawn: std::ffi::OsString) {
     let root = std::env::temp_dir().join(format!("agent-loop-live-spawn-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -71,10 +93,27 @@ fn a_real_spawn_session_opens_runs_a_command_stages_a_change_and_closes() {
         staged.added.iter().any(|f| f.path == "made.txt"),
         "staged: {staged:?}"
     );
-    println!("LIVE: changes staged made.txt");
+    assert!(
+        staged.modified.is_empty() && staged.deleted.is_empty(),
+        "staged: {staged:?}"
+    );
+    // Copy-back: nothing reaches the host root before an apply.
+    assert!(
+        !root.join("made.txt").exists(),
+        "made.txt reached the host root"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("seed.txt")).unwrap(),
+        "seed"
+    );
+    println!("LIVE: changes staged made.txt, host root untouched");
 
     s.close().expect("close");
     println!("LIVE: closed");
+    assert!(
+        !root.join("made.txt").exists(),
+        "made.txt reached the host root"
+    );
     drop(sb);
     let _ = std::fs::remove_dir_all(&root);
 }
