@@ -43,6 +43,7 @@ Ruled by CireSnave 2026-11-06 (board 373 Q2), verbatim: *"373: B1 and B2.  I'd l
 | X2 | Persist the summary across a resume | done: the host keeps `Driver::summary_cache` and gives it back with `restore_summary`; a cache that no longer matches the transcript is dropped. A crash during a drive loses it (the summary is written again) | `cargo test --test summary` |
 | X3 | Architecture declaration (`[architecture]`, 21 components, 4 layers) | done | `docs/ARCHITECTURE.md`; the portfolio CI job (CodeRipper 0.47.5 ARC rules) |
 | X4 | `RunConfig::max_turns` removed (size S) | done (PM ruling 2026-12-19) | the turn limit is the `max_turns` argument of `Driver::open` (`tests/maxturns.rs`); breaking, pre-1.0 minor | `cargo test --test maxturns` |
+| W13 | Live test of the antspawn path against a real `spawn session` (size S-M) | open, owner not named | would cover what `docs/MUTATION.md` lists as untested: `ChildLines` (the pipe to the child) and the success path of `AntSpawnSandbox::open_session`. Opt-in by the environment variable `AGENT_LOOP_LIVE_SPAWN`, set to the path of the `spawn` binary; absent, the test returns without running and is never part of default CI. Needs the installed antspawn runner (`AntSpawnRunner`, the one that ran W12) and a workspace root it may write to. First case: open a copy-back session, run one command with `exec_in`, read `changes`, close. Not written: it waits for the row to name who runs it | a passing run, recorded here with the antspawn commit |
 
 ## README headline claims
 
