@@ -58,7 +58,7 @@ impl ToolHost for Adder {
 }
 
 fn spec() -> agent_loop::RunConfig {
-    agent_loop::RunConfig::new().max_turns(3)
+    agent_loop::RunConfig::new()
 }
 
 /// Fails every save after `left` successful ones: a crash at a chosen step boundary.

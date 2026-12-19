@@ -25,3 +25,7 @@ An uncapped run is unaffected by this release.
 ## 0.9.0 to 0.9.2
 
 Not breaking (additive): `AntSpawnSession::exec_in(cmd, Some(cwd))`; `exec` is unchanged. `cwd` is relative to the session workspace only.
+
+## 0.9.x to the next minor release
+
+Breaking: `RunConfig::max_turns` is removed. Delete the `.max_turns(n)` call from your `RunConfig`; the turn limit of a run is the `max_turns` argument of `Driver::open`, as before.

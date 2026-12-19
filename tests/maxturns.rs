@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Two places set a turn limit: `RunConfig::max_turns` and the `max_turns` argument of `Driver::open`. Which one limits a run?
+//! The turn limit of a run is the `max_turns` argument of `Driver::open`.
 
 use agent_loop::{
     Capabilities, Driver, DriverError, End, MemoryStore, Model, ModelError, ModelRequest,
@@ -47,23 +47,22 @@ fn three_calls() -> Mock {
     ]))
 }
 
-async fn drive(config_turns: usize, open_turns: usize) -> Result<End, DriverError> {
+async fn drive(open_turns: usize) -> Result<End, DriverError> {
     let mut d = Driver::new(
         "s",
         three_calls(),
         Step,
         MemoryStore::new(),
-        RunConfig::new().max_turns(config_turns),
+        RunConfig::new(),
     );
     let mut r = d.open("go", open_turns).unwrap();
     d.drive(&mut r).await
 }
 
 #[tokio::test]
-async fn the_open_argument_is_the_limit_not_the_run_config() {
-    // The run needs three model calls. A generous open argument lets it finish whatever the config says.
-    assert_eq!(drive(1, 3).await.unwrap(), End::Done("done".into()));
-    // A short open argument stops it even though the config would allow more.
-    assert!(drive(8, 1).await.is_err());
-    assert!(drive(8, 2).await.is_err());
+async fn the_open_argument_is_the_limit() {
+    // The run needs three model calls: three turns let it finish, fewer stop it.
+    assert_eq!(drive(3).await.unwrap(), End::Done("done".into()));
+    assert!(drive(1).await.is_err());
+    assert!(drive(2).await.is_err());
 }

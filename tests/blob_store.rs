@@ -338,7 +338,7 @@ fn text_turn() -> Mock {
 #[tokio::test]
 async fn a_driver_stops_and_resumes_from_a_blob_store() {
     let blobs = MemoryBlobs::new();
-    let cfg = || agent_loop::RunConfig::new().max_turns(4);
+    let cfg = || agent_loop::RunConfig::new();
     // First "process": stop before the first model call, so the run is saved and nothing else has happened.
     {
         let mut drv = Driver::new(

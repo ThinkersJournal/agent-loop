@@ -39,7 +39,6 @@ async fn config_settings_reach_the_request_and_a_default_config_sends_none() {
     let m = answer();
     let cfg = RunConfig::new()
         .preamble("YOU-ARE-A-TEST-PREAMBLE")
-        .max_turns(3)
         .max_tokens(777)
         .temperature(0.25)
         .additional_params(serde_json::json!({"marker": "EXTRA-PARAM"}));
@@ -70,13 +69,7 @@ async fn config_settings_reach_the_request_and_a_default_config_sends_none() {
 
 #[tokio::test]
 async fn the_run_handle_reports_its_history() {
-    let mut d = Driver::new(
-        "s",
-        answer(),
-        NoTools,
-        MemoryStore::new(),
-        RunConfig::new().max_turns(2),
-    );
+    let mut d = Driver::new("s", answer(), NoTools, MemoryStore::new(), RunConfig::new());
     let mut run = d.open("the question", 2).unwrap();
     d.drive(&mut run).await.unwrap();
     // The question and the answer.
@@ -90,7 +83,7 @@ async fn the_run_handle_reports_its_history() {
 
 #[test]
 fn run_config_is_plain_data() {
-    let a = RunConfig::new().max_turns(4).preamble("x");
+    let a = RunConfig::new().preamble("x");
     assert_eq!(a.clone(), a);
     assert_ne!(a, RunConfig::new());
 }

@@ -47,7 +47,7 @@ fn text(t: &str) -> Vec<E> {
 }
 
 fn spec() -> agent_loop::RunConfig {
-    agent_loop::RunConfig::new().max_turns(8)
+    agent_loop::RunConfig::new()
 }
 
 fn requests(m: &Mock) -> Vec<String> {
