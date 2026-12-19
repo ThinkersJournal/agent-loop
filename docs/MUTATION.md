@@ -64,6 +64,14 @@ This is the mutation run, as opposed to the hand-picked rows above. One file per
 | `src/message.rs` | 13 | 5 | 0 | 8 | 0 |
 | `src/tooldef.rs` | 5 | 3 | 0 | 2 | 0 |
 | `src/names.rs` | 8 | 4 | 4 | 0 | 0 |
+| `src/writeback.rs` | 34 | 24 | 0 | 10 | 0 |
+| `src/changeset.rs` | 61 | 53 | 4 | 4 | 0 |
+| `src/records.rs` | 78 | 70 | 3 | 5 | 0 |
+| `src/blobstore.rs` | 63 | 57 | 3 | 3 | 0 |
+| `src/journal.rs` | 11 | 6 | 1 | 4 | 0 |
+| `src/antspawn.rs` | 61 | 39 | 13 | 9 | 0 |
+| `src/budget.rs` | 17 | 15 | 0 | 2 | 0 |
+| `src/argtext.rs` | 4 | 4 | 0 | 0 | 0 |
 
 ### Missed, by name, and what was done
 
@@ -100,6 +108,40 @@ This is the mutation run, as opposed to the hand-picked rows above. One file per
 
 Each missed mutant got a test: `src/networkpolicy.rs` tests for host validation and for empty allow/deny lists; `tests/pathpolicy.rs`, `tests/commandpolicy.rs` and `tests/workspace.rs` for error text, program names (`svn push` is not `git push`; path, case and `.exe`/`.cmd`/`.bat`/`.com` of the same program are) and assignment prefixes (`1A=x`, `a-b=x` and `=x` are not assignments). The unmutated code already behaved as these tests require; what was missing was a test that fails when the code does not.
 
+Fourth batch (the eight files that first had hand-picked rows only: `writeback`, `changeset`, `records`, `blobstore`, `journal`, `antspawn`, `budget`, `argtext`; 24 missed):
+
+- `src/changeset.rs:114:9: replace || with && in holds_for`
+- `src/changeset.rs:122:9: replace || with && in holds_for`
+- `src/changeset.rs:121:33: replace && with || in holds_for`
+- `src/changeset.rs:234:9: replace <impl fmt::Display for ApplyError>::fmt -> fmt::Result with Ok(Default::default())`
+- `src/records.rs:196:54: replace && with || in ResumeFacts::is_intact`
+- `src/records.rs:196:30: replace && with || in ResumeFacts::is_intact`
+- `src/records.rs:207:26: replace match guard e.v == FORMAT with true in ResumeFacts::fold`
+- `src/blobstore.rs:243:21: replace > with == in <impl SessionStore for BlobStore<B>>::save`
+- `src/blobstore.rs:243:21: replace > with < in <impl SessionStore for BlobStore<B>>::save`
+- `src/blobstore.rs:243:21: replace > with >= in <impl SessionStore for BlobStore<B>>::save`
+- `src/journal.rs:45:9: replace Journal<H>::hits -> usize with 1`
+- `src/antspawn.rs:52:9: replace <impl fmt::Display for SessionError>::fmt -> fmt::Result with Ok(Default::default())`
+- `src/antspawn.rs:98:9: replace Staged::is_empty -> bool with false`
+- `src/antspawn.rs:98:59: replace && with || in Staged::is_empty`
+- `src/antspawn.rs:98:31: replace && with || in Staged::is_empty`
+- `src/antspawn.rs:215:65: replace && with || in AntSpawnSession<L>::call`
+- `src/antspawn.rs:283:33: replace || with && in AntSpawnSession<L>::changes`
+- `src/antspawn.rs:368:5: replace expect_op -> Result<(), SessionError> with Ok(())`
+- `src/antspawn.rs:459:9: replace <impl Lines for ChildLines>::send -> Result<(), String> with Ok(())`
+- `src/antspawn.rs:468:9: replace <impl Lines for ChildLines>::recv -> Result<Option<String>, String> with Ok(None)`
+- `src/antspawn.rs:468:9: replace <impl Lines for ChildLines>::recv -> Result<Option<String>, String> with Ok(Some(String::new()))`
+- `src/antspawn.rs:468:9: replace <impl Lines for ChildLines>::recv -> Result<Option<String>, String> with Ok(Some("xyzzy".into()))`
+- `src/antspawn.rs:480:9: replace <impl Drop for ChildLines>::drop with ()`
+- `src/antspawn.rs:504:9: replace <impl Sandbox for AntSpawnSandbox>::open_session -> Result<(), SandboxError> with Ok(())`
+
+Tests added: which names are protected and which are build scripts, class by class, and the text of `ApplyError` (`tests/changeset.rs`); a hash-valid record in another format version is unknown even when its body is readable, and any one kind of damage makes the records not intact (`tests/records.rs`); a caller whose expected sequence is a damaged snapshot is refused and nothing is written over it (`tests/blob_store.rs`); `Journal::hits` counts replays (`tests/journal.rs`); `SessionError` text, an empty staged set, a reply with a wrong or missing id, a reply to the wrong operation, a `set_hash` that is not 64 hex digits, and a `spawn` that does not exist (`tests/antspawn.rs`). Filtered re-runs: `journal` 2 of 2 caught; `changeset` (`holds_for`, `ApplyError`) 17 caught 1 unviable; `records` (`is_intact`, `fold`) 11 caught 1 unviable; `blobstore` (`save`) 25 caught, 1 missed; `antspawn` (the functions with misses, without `ChildLines`) 36 caught 7 unviable. `writeback`, `budget` and `argtext` missed nothing.
+
+**Not killed from this batch (7):**
+- `src/blobstore.rs:243:21`, `>` with `>=` in `expected > 0 && newest unverified`: equivalent by reasoning. With `expected == 0` the check before it (`max != expected`) has already shown the store holds no blob, so there is no newest blob to be unverified; the extra case `>=` adds cannot occur. My reading of the code, not a proof.
+- `src/antspawn.rs` `ChildLines::send`, `ChildLines::recv` (three mutants: `Ok(None)`, `Ok(Some(String::new()))`, `Ok(Some("xyzzy"))`) and `ChildLines::drop`: the real pipe to a `spawn session` child process. **Not tested**: it needs a real or stand-in `spawn` process, and no test here starts one. The antspawn lane's real run on 2026-12-18 (ROADMAP W12) drove `spawn session` directly, not through `ChildLines`.
+- `src/antspawn.rs:504` `AntSpawnSandbox::open_session` returning `Ok(())`: the failure path (`spawn` not found) is now tested; the success path needs the same real process. **Not tested.**
+
 Third batch (`inbox`, `events`, `names`, 7 missed):
 
 - `src/inbox.rs:31:9: replace <impl std::fmt::Display for InboxError>::fmt -> std::fmt::Result with Ok(Default::default())`
@@ -135,8 +177,16 @@ A filtered re-run (`-F` on the functions that had a miss, same settings) on the 
 - `src/commandpolicy.rs`: 12 mutants tested in 6m: 11 caught, 1 unviable
 - `src/workspace.rs`: 6 mutants tested in 4m: 5 caught, 1 unviable
 
-These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Eighteen files were run through `cargo mutants`; for `hook` no mutant was viable, so 17 had at least one mutant tested, and `lib` has no mutants to run. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
+These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Twenty-six files were run through `cargo mutants`; for `hook` no mutant was viable (see below) and `lib` has no mutants, so 24 had at least one mutant tested. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
+
+## `hook`: not covered by `cargo mutants`, tested by hand
+
+`cargo mutants` generated 5 mutants for `src/hook.rs` and all 5 were unviable: they replace a return value with `Default::default()`, and `ToolOutcome`, `ModelDecision`, `ToolDecision` and `Option<ToolOutcome>` do not all implement `Default` (so none of `ToolOutcome::ok`, `ToolOutcome::error`, the three default hook methods compiled as mutants). That is a hole, not a result: the module has **no `cargo mutants` evidence at all**.
+
+What was done instead: direct tests of every public function with a behaviour (`tests/hooks.rs`: a hook that overrides nothing allows, continues and keeps the outcome; `ToolOutcome::ok` and `::error` carry their text and flag), and six hand-written mutants (the script and anchors as in the first table, `cargo test --test hooks`, jobs 1): `ok` marks an error; `error` does not; default `before_model` stops; default `before_tool` denies; default `after_tool` replaces the outcome; `ok` drops its text. All six caught.
+
+**Not tested for `hook`:** `Hook::on_stop`'s default is an empty body, so no observable behaviour distinguishes it from removing the call; the driver's use of `on_stop` is covered by the other hook tests, not this default. The `StopReason` and `ToolCall` types have no behaviour to mutate.
 
 ## Not yet run
 
-By `cargo mutants`: every `src/` file has now been run except `antspawn`, `budget`, `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records`, which have the hand-picked rows above (and `antspawn`/`budget` the mutants named in the changelog) but not a whole-file `cargo mutants` run. That is the next work. Add rows rather than reading the tables as a verdict on a file.
+Everything under `src/` that has code has now been run through `cargo mutants` (26 files) except `lib` (no mutants). The first table above (16 hand-picked mutants) is kept as the record of an earlier method; `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` were then run whole with `cargo mutants`, so the `cargo mutants` section is the ledger. Not covered at all: the `ChildLines` pipe and the success path of `AntSpawnSandbox::open_session` (above), and `Hook::on_stop`'s default. The `cargo mutants` runs used `--all-features`; `src/` code behind other cfgs is not covered. Add rows rather than reading the tables as a verdict on a file.
