@@ -4,14 +4,15 @@
 //!
 //! `cargo run --example writeback -- <path-to-spawn-executable> <project-dir> <program> [args...]`
 //!
-//! `spawn` is the executable built from the antspawn project (`cargo build --release --bin spawn` there). The command runs in
+//! `spawn` is the executable built from the antspawn project, <https://github.com/ThinkersJournal/antspawn> (the `antspawn`
+//! name on crates.io is a placeholder, 0.0.0, read 2026-12-20): `cargo build --release --bin spawn` there. The command runs in
 //! a copy of `<project-dir>`; nothing reaches the real directory until you type `y`. The same call serves a model-driven run:
 //! `StagedWriteBackTool` (a `ToolHost`) wraps this `write_back_staged` call with the session, a policy, an approver and a
 //! ledger, and offers it to the model as the `workspace_writeback` tool; the approver is still the person.
 //!
 //! The pieces: a `Workspace` (root and mode), `AntSpawnSandbox` (opens the session), `WritePolicy::Ask` (there is no policy
 //! that applies without asking), an `Approver` (yours: here a terminal prompt) and a `Ledger` (here `MemoryLedger`, which
-//! keeps the audit lines in memory; implement `Ledger::record` to write them somewhere durable).
+//! keeps the audit lines in memory; no durable `Ledger` ships, so implement `Ledger::record` to write them somewhere durable).
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
@@ -21,7 +22,9 @@ use agent_loop::{
     WorkspaceMode, WriteBack, WritePolicy, write_back_staged,
 };
 
-/// Asks on the terminal. Approving the set approves every held path in it (one by one in a real UI).
+/// Asks on the terminal. Held paths are the ones that need a person's word by name: deletes, protected paths such as `.git`,
+/// and build scripts. To keep the example short, `y` approves every held path in the set; a real UI shows each one and
+/// approves only those the person names.
 struct Terminal;
 
 impl Approver for Terminal {

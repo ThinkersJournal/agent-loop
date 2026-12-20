@@ -28,4 +28,4 @@ Not breaking (additive): `AntSpawnSession::exec_in(cmd, Some(cwd))`; `exec` is u
 
 ## 0.9.x to the next minor release
 
-Breaking: `RunConfig::max_turns` is removed. Delete the `.max_turns(n)` call from your `RunConfig`; the turn limit of a run is the `max_turns` argument of `Driver::open`, as before.
+Breaking: `RunConfig::max_turns` is removed. Delete the `.max_turns(n)` call from your `RunConfig`; the turn limit of a run is the `max_turns` argument of `Driver::open`.

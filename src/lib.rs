@@ -64,15 +64,23 @@
 //!
 //! **Sandboxes.** [`AntSpawnSandbox`] runs commands in a `spawn` session over a copy of the project; changes are
 //! staged and reach the host only through an approved write-back. (`spawn` is the sandboxed-process runner of the
-//! antspawn project; you give [`AntSpawnSandbox::new`] the path of its executable.) In order: call
+//! antspawn project, <https://github.com/ThinkersJournal/antspawn>; the `antspawn` name on crates.io is a placeholder
+//! (0.0.0, read 2026-12-20), so build it from that repository with `cargo build --release --bin spawn`, and give
+//! [`AntSpawnSandbox::new`] the path of the executable.) In order: call
 //! [`Sandbox::open_session`] with a [`Workspace`] (a root and a [`WorkspaceMode`]); the sandbox's public `session` field
 //! then holds an [`AntSpawnSession`]; [`AntSpawnSession::exec`] runs a command in it and [`AntSpawnSession::changes`]
 //! lists what it staged; [`StagedWriteBackTool`] applies the staged changes to the host only after an [`Approver`] says
 //! yes; [`AntSpawnSession::close`] ends the session. `examples/writeback.rs` in the repository is a complete human-driven version (a terminal
 //! [`Approver`], [`WritePolicy::Ask`], a [`MemoryLedger`], and [`write_back_staged`] over the session you ran `exec`
-//! on); [`StagedWriteBackTool`] is the same call offered to a model as a tool, and it owns its session. `tests/antspawn_live.rs`
-//! runs the sandbox path against a real `spawn`. (PersistAnt, the `persistant` crate, is the storage layer behind `PersistBlobs` and the run records;
-//! it is behind the `persistant` feature.)
+//! on); [`StagedWriteBackTool`] is the same call offered to a model as a tool, and it owns its session (build it from the session, a
+//! [`WritePolicy`], your [`Approver`], a [`Ledger`] and, optionally, a run record; a `Driver` takes one `ToolHost`, so to
+//! offer other tools as well, write a `ToolHost` that sends each call to the right one by tool name).
+//! **No durable [`Ledger`] ships**: [`MemoryLedger`] keeps the audit lines in memory, so implement `Ledger::record` to store
+//! them. The run record (`Records`, such as a `RecordLog` over `PersistBlobs`) is separate: it holds the write-back intents
+//! and outcomes that a check after an interruption reads, while the `Ledger` is the audit trail of what a person decided. `tests/antspawn_live.rs`
+//! runs the sandbox path against a real `spawn`. (PersistAnt, the `persistant` crate on crates.io, is the storage layer behind `PersistBlobs` and the run records;
+//! it is behind the `persistant` feature. You open its `Store` yourself, declaring `records_needs()`, and pass it to
+//! `PersistBlobs::new`; this crate names no backend.)
 //!
 //! The run handle ([`Run`]), [`RunConfig`], [`ToolDef`], [`Capabilities`], [`Message`], [`ModelRequest`],
 //! [`ModelStream`] and [`ModelError`] are this crate's own types; rig-core's types show only in the conversions a
