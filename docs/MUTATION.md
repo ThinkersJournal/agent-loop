@@ -72,6 +72,7 @@ This is the mutation run, as opposed to the hand-picked rows above. One file per
 | `src/antspawn.rs` | 61 | 39 | 13 | 9 | 0 |
 | `src/budget.rs` | 17 | 15 | 0 | 2 | 0 |
 | `src/argtext.rs` | 4 | 4 | 0 | 0 | 0 |
+| `src/model.rs` | 10 | 2 | 2 | 6 | 0 |
 
 ### Missed, by name, and what was done
 
@@ -179,6 +180,17 @@ A filtered re-run (`-F` on the functions that had a miss, same settings) on the 
 
 These re-runs cover only the functions filtered, not the whole file; the first-run counts above are the whole-file figure. Twenty-six files were run through `cargo mutants`; for `hook` no mutant was viable (see below) and `lib` has no mutants, so 24 had at least one mutant tested. The hand-picked rows above cover `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` by hand, not by `cargo mutants`.
 
+## `model.rs`, and public names no test mentions (2026-12-19)
+
+`src/model.rs` (10 mutants, `cargo mutants` 27.1.0, `-j 1`, own copy and target directory, through `build-slot`): 2 caught, 6 unviable, **2 missed**, both on `ModelError`:
+
+- `src/model.rs:61:9`, `<impl Display for ModelError>::fmt` -> `Ok(Default::default())`
+- `src/model.rs:67:9`, `<impl Error for ModelError>::source` -> `None`
+
+Tests added (`tests/model_error.rs`): the display carries the provider's message; the source equals the provider error's own source, with a control that a JSON provider error has one, so `None` is told apart. Filtered re-run (`-F ModelError`) with these tests: queued for a mutation slot, result not yet seen (the tests pass, and each mutant's effect is what they assert on).
+
+Public names in `src/lib.rs` with no word match in `tests/` or `examples/` (word search over `git ls-files`; control: `Driver` matches, a made-up name does not): 16 of 128. `ApprovalStore`, `Change`, `EventSink`, `ExecResult`, `FileStamp`, `Ledger`, `LedgerLine`, `MessageToolCall`, `MessageToolResult`, `NetworkPolicy`, `NetworkPolicyError`, `Recorded`, `ResumeReport`, `SecretPolicy`, `SecretPolicyError`, `Stored`. `NetworkPolicy` and `SecretPolicy` (and their errors) have unit tests inside `src/`. For the other names this lane has **not** checked whether tests reach them indirectly (as a return or field type of something a test calls); a name with no word match is a pointer, not a gap.
+
 ## `hook`: not covered by `cargo mutants`, tested by hand
 
 `cargo mutants` generated 5 mutants for `src/hook.rs` and all 5 were unviable: they replace a return value with `Default::default()`, and `ToolOutcome`, `ModelDecision`, `ToolDecision` and `Option<ToolOutcome>` do not all implement `Default` (so none of `ToolOutcome::ok`, `ToolOutcome::error`, the three default hook methods compiled as mutants). That is a hole, not a result: the module has **no `cargo mutants` evidence at all**.
@@ -190,3 +202,7 @@ What was done instead: direct tests of every public function with a behaviour (`
 ## Not yet run
 
 Everything under `src/` that has code has now been run through `cargo mutants` (26 files) except `lib` (no mutants). The first table above (16 hand-picked mutants) is kept as the record of an earlier method; `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` were then run whole with `cargo mutants`, so the `cargo mutants` section is the ledger. Not covered at all: the `ChildLines` pipe and the success path of `AntSpawnSandbox::open_session` (above), and `Hook::on_stop`'s default. The `cargo mutants` runs used `--all-features`; `src/` code behind other cfgs is not covered. Add rows rather than reading the tables as a verdict on a file.
+
+## `antspawn`: `ChildLines` and `open_session` against a real `spawn` (antspawn lane's run, 2026-12-19)
+
+Not run by this lane: the antspawn lane ran it at agent-loop b63b15b with the live test (then not `#[ignore]`d) and a real `spawn.exe`, and pm-ants relayed its output (ROADMAP W13 has the raw lines). Of the 7 mutants generated for `ChildLines` and `open_session`: caught 4 (the three `ChildLines::recv` mutants and `AntSpawnSandbox::open_session` -> `Ok(())`), unviable 1 (`ChildLines::start`), timeout 1 (`ChildLines::send` -> `Ok(())`: the session waits for a reply to a request that was never sent; the current test bounds the wait at 90 s, which has not been observed), **missed 1: `ChildLines::drop` -> `()`**. The drop mutant (it ends the child's input and reaps the child) stays a named survivor: nothing in the test can observe the child's process after the drop. The six earlier "untested" entries for these functions are superseded by this run, except `drop`.

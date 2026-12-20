@@ -49,6 +49,18 @@ jobs:
           toolchain: stable
       - run: cargo test --all-features --no-fail-fast
 
+  # Detector for the one #[ignore]d test (CIRESNAVE-EXPECTATIONS 5.1g): fails if the ignored set is not the declared one.
+  ignored:
+    name: ignored tests are the declared set
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@686976e191b89faba57d3206551f0f330d8cb249 # stable
+        with:
+          toolchain: stable
+      - run: cargo test --all-features -- --list --ignored | python3 tools/check-ignored.py
+        shell: bash
+
   doc:
     name: doc
     runs-on: ubuntu-latest
