@@ -27,7 +27,7 @@ use crate::tooldef::{Capabilities, ToolDef};
 /// Kind of the host record that carries an injected message inside the saved run.
 const INJECT_KIND: &str = "host.inject";
 
-/// The B|C seam: open a streamed completion for a request.
+/// The model the driver calls: it opens a streamed completion for a request.
 pub trait Model {
     fn capabilities(&self) -> Capabilities;
     fn stream(
@@ -78,6 +78,7 @@ impl From<StoreError> for DriverError {
 /// How a drive ended.
 #[derive(Debug, PartialEq, Eq)]
 pub enum End {
+    /// The run finished; the string is the model's final answer.
     Done(String),
     /// A soft stop was taken at a model-call boundary. The run is saved and can be resumed with `open` + `drive`.
     Stopped,
