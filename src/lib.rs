@@ -68,8 +68,10 @@
 //! [`Sandbox::open_session`] with a [`Workspace`] (a root and a [`WorkspaceMode`]); the sandbox's public `session` field
 //! then holds an [`AntSpawnSession`]; [`AntSpawnSession::exec`] runs a command in it and [`AntSpawnSession::changes`]
 //! lists what it staged; [`StagedWriteBackTool`] applies the staged changes to the host only after an [`Approver`] says
-//! yes; [`AntSpawnSession::close`] ends the session. `tests/antspawn_live.rs` in the repository runs this against a
-//! real `spawn`. (PersistAnt, the `persistant` crate, is the storage layer behind `PersistBlobs` and the run records;
+//! yes; [`AntSpawnSession::close`] ends the session. `examples/writeback.rs` in the repository is a complete human-driven version (a terminal
+//! [`Approver`], [`WritePolicy::Ask`], a [`MemoryLedger`], and [`write_back_staged`] over the session you ran `exec`
+//! on); [`StagedWriteBackTool`] is the same call offered to a model as a tool, and it owns its session. `tests/antspawn_live.rs`
+//! runs the sandbox path against a real `spawn`. (PersistAnt, the `persistant` crate, is the storage layer behind `PersistBlobs` and the run records;
 //! it is behind the `persistant` feature.)
 //!
 //! The run handle ([`Run`]), [`RunConfig`], [`ToolDef`], [`Capabilities`], [`Message`], [`ModelRequest`],
