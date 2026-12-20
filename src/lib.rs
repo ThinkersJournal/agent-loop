@@ -75,6 +75,10 @@
 //! on); [`StagedWriteBackTool`] is the same call offered to a model as a tool, and it owns its session (build it from the session, a
 //! [`WritePolicy`], your [`Approver`], a [`Ledger`] and, optionally, a run record; a `Driver` takes one `ToolHost`, so to
 //! offer other tools as well, write a `ToolHost` that sends each call to the right one by tool name).
+//! No [`Approver`] ships either: the safe choice for a run with nobody at a terminal is one that returns
+//! [`Decision::Deny`], and with a person available it asks them outside the model's reach (see [`StagedWriteBackTool`], which
+//! also shows running commands on the session it owns). `examples/persistent.rs` shows a `PersistAnt` store under a
+//! `BlobStore` and a run resumed from it (needs the `persistant` feature).
 //! **No durable [`Ledger`] ships**: [`MemoryLedger`] keeps the audit lines in memory, so implement `Ledger::record` to store
 //! them. The run record (`Records`, such as a `RecordLog` over `PersistBlobs`) is separate: it holds the write-back intents
 //! and outcomes that a check after an interruption reads, while the `Ledger` is the audit trail of what a person decided. `tests/antspawn_live.rs`

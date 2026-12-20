@@ -352,6 +352,69 @@ fn run_staged<L: Lines>(
 /// the policy denies. With `records` set it keeps the run record ([`write_back_staged_recorded`]): the intent is durable before
 /// `apply` is sent, a failed intent means nothing is written and the model is told why, and a failed closing record is reported
 /// with a warning the person should hear. Without it the call is [`write_back_staged`].
+///
+/// **Running commands on the same session.** The tool owns the session, and `session` is a public field, so a `ToolHost` of
+/// yours that holds the tool can run commands on it and pass the write-back call on. A `Driver` takes one `ToolHost`; this is
+/// also how to offer your own tools beside `workspace_writeback`.
+///
+/// **Which `Approver`.** No `Approver` ships, and [`WritePolicy`] has no `Allow`: reaching the real tree always goes through
+/// one you write. The safe choice for a run with nobody at a terminal is an approver that returns [`Decision::Deny`]: the
+/// model's request then comes back as declined and the real project is untouched. When a person is available, ask them
+/// outside the model's reach (a terminal prompt, a UI) and approve held paths one by one, never from text the model wrote.
+///
+/// ```
+/// use std::collections::VecDeque;
+/// use agent_loop::{
+///     AntSpawnSession, Approver, ChangeSet, Decision, Lines, MemoryLedger, StagedWriteBackTool, ToolHost, ToolOutcome,
+///     WorkspaceMode, WritePolicy,
+/// };
+///
+/// // The safe approver for a run with nobody at a terminal: it declines every request.
+/// struct DeclineAll;
+/// impl Approver for DeclineAll {
+///     fn ask(&mut self, _set: &ChangeSet, _set_hash: &str) -> Decision {
+///         Decision::Deny
+///     }
+/// }
+///
+/// // A scripted transport stands in for a real `spawn`; with a real one you would use `AntSpawnSandbox`.
+/// struct Scripted(VecDeque<String>);
+/// impl Lines for Scripted {
+///     fn send(&mut self, _line: &str) -> Result<(), String> { Ok(()) }
+///     fn recv(&mut self) -> Result<Option<String>, String> { Ok(self.0.pop_front()) }
+/// }
+///
+/// // Your tool host: `bash` runs on the session the write-back tool owns; everything else goes to the write-back tool.
+/// struct Mine(StagedWriteBackTool<Scripted, DeclineAll, MemoryLedger>);
+/// impl ToolHost for Mine {
+///     fn definitions(&self) -> Vec<agent_loop::ToolDef> {
+///         self.0.definitions() // plus your own definitions, such as `bash`
+///     }
+///     async fn call(&mut self, id: &str, name: &str, args: &serde_json::Value) -> ToolOutcome {
+///         if name == "bash" {
+///             match self.0.session.exec(&["echo".to_string(), "hi".to_string()]) {
+///                 Ok(r) => ToolOutcome::ok(String::from_utf8_lossy(&r.stdout).into_owned()),
+///                 Err(e) => ToolOutcome::error(e.to_string()),
+///             }
+///         } else {
+///             self.0.call(id, name, args).await
+///         }
+///     }
+/// }
+///
+/// let reply = r#"{"op":"exec","id":1,"status":"exited","exit_code":0,"stdout":"aGk=","stderr":""}"#;
+/// let session = AntSpawnSession::new(Scripted(VecDeque::from([reply.to_string()])), WorkspaceMode::CopyBack);
+/// let mut host = Mine(StagedWriteBackTool {
+///     session,
+///     policy: WritePolicy::Ask,
+///     approver: DeclineAll,
+///     ledger: MemoryLedger::default(),
+///     records: None,
+/// });
+/// let out = futures::executor::block_on(host.call("1", "bash", &serde_json::json!({})));
+/// assert_eq!(out.text, "hi");
+/// assert!(!out.is_error);
+/// ```
 pub struct StagedWriteBackTool<L: Lines, A, G> {
     pub session: AntSpawnSession<L>,
     pub policy: WritePolicy,

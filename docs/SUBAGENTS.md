@@ -39,6 +39,35 @@ A parent `ToolHost` that offers the model its own tools beside `agent_run` route
   is used only when nothing is saved.
 * Children are stored in the same `SessionStore` as the parent under the derived id, so one backup covers both.
 
+### 3a. The session id is a provider-chosen string
+
+* **Over the blob-backed stores the id is safe as it stands.** The snapshot store, the inbox and the record log name a session through
+  one function (`src/names.rs`): lowercase ASCII letters, digits, `-` and `_` are kept and every other byte, `/`, `.`, `\`, a space,
+  uppercase and a NUL included, becomes `%XX`, with an `s_` prefix. So `parent/../../x` is stored as one plain name with no separator and no
+  dot, and two different ids never share a name (`%` is encoded too). An empty id is refused. `tests/subagent_ids.rs` pins this for nine
+  ids, over the snapshot store and the record log, and checks that every stored key is one plain name and that each id reads back its own
+  data.
+* **`MemoryStore` accepts any id as a map key**; it touches no file. A host's own `SessionStore` is the host's: the rule for it is "does not
+  use the id as a path without encoding", and the host's recipe is where to say so.
+
+### 3b. A child that died mid-run and a write-back that may have applied
+
+What exists today (`src/stagedwriteback.rs`, `docs/RUN-RECORD.md`): `write_back_staged_recorded` appends a `writeback.intent` (the set's hash
+and paths) **before** it sends `apply`, and a `writeback.done` after every outcome; if the intent cannot be recorded, nothing is applied. An
+intent with no `done` is an unfinished write-back, which `check_resume` reports and does not retry.
+
+A restarted child gets a **new `spawn` session** (the old process is gone), so the copy it works on is taken from the real tree as it stands
+now, partly applied or not; a re-issued `workspace_writeback` therefore computes a different set, and what was already applied is not in it.
+What remains is the same set being sent twice in one record session. S2 closes that, fail-closed:
+
+* Before sending `apply`, the recorded write-back reads the child's records (keyed by the child's session id). If it finds a `writeback.done`
+  with outcome `applied` for the set's hash, the outcome is `Refused("this set was already applied")`; if it finds a `writeback.intent` for
+  that hash with no `done`, the outcome is `Refused("an earlier write-back of this set did not finish; a person must check the real tree")`.
+  A record that cannot be read (damaged, listed as torn) refuses too: the same "damage is reported, never trusted" rule as `check_resume`.
+* Tests (S2, written first): a repeated intent is not re-applied (the fake session counts `apply` ops: one, not two); an unfinished intent
+  blocks the next write-back and the message says why; a damaged record refuses; the control: a different set under the same session still
+  applies.
+
 ## 4. Budget and turn-limit inheritance
 
 * **Turns.** The child's turn limit is set by its recipe (the argument of its own `open`), never by the model. A recipe's limit is the most the
@@ -62,6 +91,13 @@ A parent `ToolHost` that offers the model its own tools beside `agent_run` route
 * **A child's `agent_run` is off by default.** A recipe may list `agent_run` among its own tools, but the host sets a depth limit (default 1:
   a child cannot start children); a call past the limit returns an error outcome.
 * **A refused write-back is an ordinary tool error** in the child; it never propagates as an approval.
+* **A declined write-back reaches the parent as an error.** The write-back tool answers a decline with an error outcome inside the child
+  (`the person declined the write-back`), and the child's model may still finish with an ordinary answer. `SubAgentTool` therefore wraps the
+  shared `Ledger` for the length of the child's run and counts lines whose outcome is `denied`, `policy-deny` or `not-copy-back`; if the
+  count is above zero when the child ends, the parent's outcome is an **error** whose text says the sub-agent's write-back was declined and the
+  real project is untouched, followed by the child's answer. With nobody present the host's approver returns `Decision::Deny`, so a
+  child that asks always lands here. Test (S2, written first): a child offered the write-back tool under a decline-all approver asks once; the
+  parent's `ToolOutcome` has `is_error` true, names the decline, and the host's real directory is unchanged.
 
 ## 6. What a parent sees of a child
 
