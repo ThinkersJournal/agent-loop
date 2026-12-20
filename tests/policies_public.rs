@@ -3,7 +3,8 @@
 //! that refuse a bad file, and as the stamp a manifest carries. Each refusal test also checks an allowed call, so a hook
 //! that refuses everything fails.
 use agent_loop::{
-    FileStamp, Hook, NetworkPolicy, NetworkPolicyError, SecretPolicy, SecretPolicyError, ToolCall, ToolDecision,
+    FileStamp, Hook, NetworkPolicy, NetworkPolicyError, SecretPolicy, SecretPolicyError, ToolCall,
+    ToolDecision,
 };
 use serde_json::json;
 
@@ -25,7 +26,11 @@ not_match = ["cargo build"]
 
 fn decide(h: &mut dyn Hook, cmd: &str) -> ToolDecision {
     let args = json!({ "command": cmd });
-    h.before_tool(ToolCall { id: "1", name: "bash", args: &args })
+    h.before_tool(ToolCall {
+        id: "1",
+        name: "bash",
+        args: &args,
+    })
 }
 
 fn is_deny(d: &ToolDecision) -> bool {
@@ -47,8 +52,13 @@ fn network_policy_denies_a_listed_host_and_lets_another_through() {
 
 #[test]
 fn network_policy_refuses_a_file_whose_examples_disagree_with_its_rule() {
-    let wrong = NET.replace("not_match = [\"curl https://crates.io/a\"]", "not_match = [\"curl http://169.254.169.254/x\"]");
-    let err = NetworkPolicy::from_toml(&wrong).err().expect("must not load");
+    let wrong = NET.replace(
+        "not_match = [\"curl https://crates.io/a\"]",
+        "not_match = [\"curl http://169.254.169.254/x\"]",
+    );
+    let err = NetworkPolicy::from_toml(&wrong)
+        .err()
+        .expect("must not load");
     assert!(matches!(err, NetworkPolicyError::Rule(_)), "{err}");
     assert!(!err.to_string().is_empty());
     assert!(NetworkPolicy::from_toml("this is [not toml").is_err());
@@ -69,10 +79,15 @@ fn secret_policy_denies_a_named_secret_and_lets_another_command_through() {
 #[test]
 fn secret_policy_refuses_a_rule_with_no_justification_or_no_names() {
     let blank = SECRET.replace("a run never reads a credential", " ");
-    let err = SecretPolicy::from_toml(&blank).err().expect("must not load");
+    let err = SecretPolicy::from_toml(&blank)
+        .err()
+        .expect("must not load");
     assert!(matches!(err, SecretPolicyError::Rule(_)), "{err}");
     assert!(SecretPolicy::from_toml(&SECRET.replace("[\"GITHUB_TOKEN\"]", "[]")).is_err());
-    assert!(matches!(SecretPolicy::from_toml("this is [not toml").err().unwrap(), SecretPolicyError::Toml(_)));
+    assert!(matches!(
+        SecretPolicy::from_toml("this is [not toml").err().unwrap(),
+        SecretPolicyError::Toml(_)
+    ));
 }
 
 #[test]
