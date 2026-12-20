@@ -63,7 +63,14 @@
 //! Ready-made hooks: [`PathPolicy`], [`CommandPolicy`], [`NetworkPolicy`], [`SecretPolicy`].
 //!
 //! **Sandboxes.** [`AntSpawnSandbox`] runs commands in a `spawn` session over a copy of the project; changes are
-//! staged and reach the host only through an approved write-back.
+//! staged and reach the host only through an approved write-back. (`spawn` is the sandboxed-process runner of the
+//! antspawn project; you give [`AntSpawnSandbox::new`] the path of its executable.) In order: call
+//! [`Sandbox::open_session`] with a [`Workspace`] (a root and a [`WorkspaceMode`]); the sandbox's public `session` field
+//! then holds an [`AntSpawnSession`]; [`AntSpawnSession::exec`] runs a command in it and [`AntSpawnSession::changes`]
+//! lists what it staged; [`StagedWriteBackTool`] applies the staged changes to the host only after an [`Approver`] says
+//! yes; [`AntSpawnSession::close`] ends the session. `tests/antspawn_live.rs` in the repository runs this against a
+//! real `spawn`. (PersistAnt, the `persistant` crate, is the storage layer behind `PersistBlobs` and the run records;
+//! it is behind the `persistant` feature.)
 //!
 //! The run handle ([`Run`]), [`RunConfig`], [`ToolDef`], [`Capabilities`], [`Message`], [`ModelRequest`],
 //! [`ModelStream`] and [`ModelError`] are this crate's own types; rig-core's types show only in the conversions a
