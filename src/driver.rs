@@ -80,7 +80,9 @@ impl From<StoreError> for DriverError {
 pub enum End {
     /// The run finished; the string is the model's final answer.
     Done(String),
-    /// A soft stop was taken at a model-call boundary. The run is saved and can be resumed with `open` + `drive`.
+    /// A soft stop was taken at a model-call boundary: one requested through [`RunControl`](crate::RunControl), a hook's stop, or
+    /// a budget stop. The run is saved and can be resumed with `open` + `drive`. The reason is not in this value: a
+    /// [`Hook`](crate::Hook) receives it as a [`StopReason`](crate::StopReason) in `on_stop`, and an [`Event::Stopped`](crate::Event::Stopped) is emitted.
     Stopped,
 }
 
@@ -364,7 +366,8 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
     }
 
     /// Install an in-run [`BudgetPolicy`] (`docs/BUDGET-GOVERNOR.md`). `carried` is what earlier drives already spent, kept by the
-    /// host (see [`Self::spent`]); nothing is stored in the saved run. Checked at model-call boundaries only.
+    /// host (see [`Self::spent`]; `Spent::default()` when nothing is carried); nothing is stored in the saved run. Checked at model-call
+    /// boundaries only. A budget stop ends `drive` with [`End::Stopped`]; the reason reaches the host's [`Hook::on_stop`] as `StopReason::Budget`.
     pub fn set_budget(&mut self, policy: impl BudgetPolicy + 'static, carried: Spent) {
         self.budget = Some((Box::new(policy), carried));
     }
