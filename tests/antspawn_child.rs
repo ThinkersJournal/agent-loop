@@ -30,7 +30,10 @@ fn dropping_child_lines_waits_for_the_child_to_exit() {
     let mut lines = ChildLines::start(&script, &ws).expect("the stand-in answers opened");
     // The pipe works both ways before the drop: a line sent is accepted.
     lines.send("{\"op\":\"noop\"}").unwrap();
-    assert!(!marker.exists(), "the child has not exited while the session is open");
+    assert!(
+        !marker.exists(),
+        "the child has not exited while the session is open"
+    );
     drop(lines);
     assert!(
         marker.exists(),
