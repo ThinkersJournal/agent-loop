@@ -1,0 +1,70 @@
+# The live antspawn test (tests/antspawn_live.rs), on a self-hosted Windows runner (ROADMAP W13).
+# Standing rule (CireSnave 2026-10-16, EXPECTATIONS 5.1g/5.1h): a test GitHub cannot run goes to a self-hosted run with the
+# same conditions, not to a permanent #[ignore]. Shape copied from ThinkersJournal's fuel `checkpoint-tests.yml`: push to
+# main + workflow_dispatch only, NO pull_request trigger, no secrets, a toolchain check that fails loudly, `--locked`.
+#
+# CONDITIONS: the runner's account can build and run antspawn's `spawn` (it opens a copy-back session on local disk;
+# no network, no key). The antspawn source is fetched at the PINNED commit below, built here, and its `spawn.exe` path
+# is given to the test as AGENT_LOOP_LIVE_SPAWN. The job passes only if cargo reports exactly one passed test.
+# WHAT IT DOES NOT COVER: bind mode, Linux, macOS (W12). Move SPAWN_COMMIT deliberately; it is not "latest main".
+# STATE: until this job has run green once, the test keeps its #[ignore]; the runner label below needs the runner to be
+# registered for this repo (5.1h: per repo).
+name: live-spawn
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # antspawn at ThinkersJournal/antspawn main when this file was written.
+  SPAWN_COMMIT: 4c0c0ff24fd9d06ae4fbd5f4235969197ee79a48
+
+jobs:
+  live-spawn:
+    name: antspawn live test (self-hosted)
+    runs-on: [self-hosted, Windows, X64, agent-loop]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ThinkersJournal/antspawn
+          ref: ${{ env.SPAWN_COMMIT }}
+          path: antspawn
+
+      - name: Toolchain visible to this account (fails loudly)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($t in 'rustup', 'cargo', 'rustc') {
+            $c = Get-Command $t -ErrorAction SilentlyContinue
+            if (-not $c) { throw "$t is NOT on PATH for this account; the job cannot run" }
+            "$t : $($c.Source)"
+          }
+          rustc --version
+
+      - name: Build spawn at the pinned commit
+        shell: powershell
+        working-directory: antspawn
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git rev-parse HEAD
+          cargo build --locked --release --bin spawn
+          if ($LASTEXITCODE -ne 0) { throw "building spawn failed ($LASTEXITCODE)" }
+
+      - name: cargo test --ignored (the live test; exactly one must pass)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $env:AGENT_LOOP_LIVE_SPAWN = Join-Path $PWD 'antspawn/target/release/spawn.exe'
+          if (-not (Test-Path $env:AGENT_LOOP_LIVE_SPAWN)) { throw "spawn.exe was not built at $env:AGENT_LOOP_LIVE_SPAWN" }
+          $out = cargo test --locked --all-features --test antspawn_live -- --ignored --nocapture 2>&1 | Out-String
+          $out
+          if ($LASTEXITCODE -ne 0) { throw "cargo test exit $LASTEXITCODE" }
+          if ($out -notmatch 'test result: ok\. 1 passed; 0 failed') { throw "expected exactly one passed test" }
