@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! A sub-agent: a second [`Driver`] run started by a tool call (`docs/SUBAGENTS.md`).
+//!
+//! [`SubAgentTool`] is a [`ToolHost`] offering one tool, `agent_run { task, role }`. The model names a **role**; the host's recipe function
+//! turns a role into a [`Recipe`] (model, tools, store, limits). The model cannot pass a model name, a tool list or a limit: any other
+//! argument is not read. The call runs the child to its end and returns its answer as the tool outcome. The child's session id is
+//! `<parent session>/<tool call id>`, so a restarted parent that issues the same call builds the child over the same store and
+//! [`Driver::open`] resumes its saved run.
+//!
+//! **Tokens.** The child runs under a [`PooledCap`] over the recipe's own [`SpendPool`] (for its own sub-agents) with the recipe's cap (no cap
+//! when `token_cap` is `None`, but the spend is still counted). When it ends, its total is added once to the pool given to
+//! [`SubAgentTool::new`]; a parent whose budget is a [`PooledCap`] over that pool counts it at its next model-call boundary.
+
+use std::marker::PhantomData;
+use std::sync::{Arc, Mutex};
+
+use crate::budget::{PooledCap, SpendPool, Spent, TokenCap};
+use crate::driver::{Driver, End, Model, ToolHost, ToolOutcome};
+use crate::hook::{Hook, StopReason};
+use crate::run::RunConfig;
+use crate::store::SessionStore;
+use crate::tooldef::ToolDef;
+
+/// The name of the one tool.
+pub const SUBAGENT_TOOL: &str = "agent_run";
+
+/// What the host registers for one role: everything about the child except the task, which the model supplies.
+pub struct Recipe<M, T, S> {
+    pub model: M,
+    pub tools: T,
+    /// Where the child's run is saved. Over a store whose state outlives the value (a database, files), a second child with the same
+    /// session id resumes the saved run.
+    pub store: S,
+    pub config: RunConfig,
+    /// The most model calls the child gets (the argument of its own [`Driver::open`]).
+    pub max_turns: usize,
+    /// The most tokens the child may spend, counting its own sub-agents'. `None`: no cap (its spend is still counted and reaches the parent).
+    pub token_cap: Option<u64>,
+    /// The pool the child's own tools add to (a sub-agent of this child shares it). A new pool by default.
+    pub pool: SpendPool,
+}
+
+impl<M, T, S> Recipe<M, T, S> {
+    pub fn new(model: M, tools: T, store: S, max_turns: usize) -> Self {
+        Self {
+            model,
+            tools,
+            store,
+            config: RunConfig::new(),
+            max_turns,
+            token_cap: None,
+            pool: SpendPool::new(),
+        }
+    }
+}
+
+/// Records why the child stopped, for the outcome the parent's model reads.
+struct Capture(Arc<Mutex<Option<StopReason>>>);
+impl Hook for Capture {
+    fn on_stop(&mut self, why: &StopReason) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.clone());
+    }
+}
+
+/// Ties the recipe's types to the tool without owning any of them.
+type Types<M, T, S> = PhantomData<fn() -> (M, T, S)>;
+
+/// The `agent_run` tool. `recipes` maps `(role, child session id)` to a [`Recipe`], or `None` for a role the host did not register.
+pub struct SubAgentTool<M, T, S, F> {
+    parent_session: String,
+    pool: SpendPool,
+    recipes: F,
+    roles: String,
+    _types: Types<M, T, S>,
+}
+
+impl<M, T, S, F> SubAgentTool<M, T, S, F>
+where
+    F: FnMut(&str, &str) -> Option<Recipe<M, T, S>>,
+{
+    /// `parent_session` is the parent's own session id (the prefix of every child's); `pool` is the pool the parent's [`PooledCap`] reads.
+    pub fn new(parent_session: impl Into<String>, pool: SpendPool, recipes: F) -> Self {
+        Self {
+            parent_session: parent_session.into(),
+            pool,
+            recipes,
+            roles: String::new(),
+            _types: PhantomData,
+        }
+    }
+
+    /// Text added to the tool's description so the model knows the role names, e.g. `"roles: reviewer (reads code), tester (runs tests)"`.
+    pub fn with_roles_text(mut self, roles: impl Into<String>) -> Self {
+        self.roles = roles.into();
+        self
+    }
+}
+
+fn stop_text(why: Option<StopReason>) -> String {
+    match why {
+        Some(StopReason::Budget(why)) => why,
+        Some(StopReason::UsageUnreported) => {
+            "its provider reported no usage, so its spend cannot be counted".to_string()
+        }
+        Some(StopReason::Soft) => "it was asked to stop".to_string(),
+        Some(StopReason::Hook(why)) => why,
+        None => "it stopped".to_string(),
+    }
+}
+
+impl<M, T, S, F> ToolHost for SubAgentTool<M, T, S, F>
+where
+    M: Model,
+    T: ToolHost,
+    S: SessionStore,
+    F: FnMut(&str, &str) -> Option<Recipe<M, T, S>>,
+{
+    fn definitions(&self) -> Vec<ToolDef> {
+        let mut description = "Run a sub-agent on a task and get its answer.".to_string();
+        if !self.roles.is_empty() {
+            description.push(' ');
+            description.push_str(&self.roles);
+        }
+        vec![ToolDef::new(
+            SUBAGENT_TOOL,
+            description,
+            serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "task": {"type": "string", "description": "what the sub-agent should do"},
+                    "role": {"type": "string", "description": "which kind of sub-agent"}
+                },
+                "required": ["task", "role"]
+            }),
+        )]
+    }
+
+    async fn call(&mut self, id: &str, name: &str, args: &serde_json::Value) -> ToolOutcome {
+        if name != SUBAGENT_TOOL {
+            return ToolOutcome::error(format!("unknown tool {name}"));
+        }
+        let (Some(task), Some(role)) = (
+            args.get("task").and_then(|v| v.as_str()),
+            args.get("role").and_then(|v| v.as_str()),
+        ) else {
+            return ToolOutcome::error("agent_run needs a string `task` and a string `role`");
+        };
+        let child_session = format!("{}/{id}", self.parent_session);
+        let Some(recipe) = (self.recipes)(role, &child_session) else {
+            return ToolOutcome::error(format!("unknown role {role}"));
+        };
+        let Recipe {
+            model,
+            tools,
+            store,
+            config,
+            max_turns,
+            token_cap,
+            pool,
+        } = recipe;
+
+        let stopped = Arc::new(Mutex::new(None));
+        let mut driver = Driver::new(child_session, model, tools, store, config);
+        driver.set_hook(Capture(stopped.clone()));
+        driver.set_budget(
+            PooledCap::new(TokenCap::new(token_cap.unwrap_or(u64::MAX)), pool.clone()),
+            Spent::default(),
+        );
+        let result = match driver.open(task, max_turns) {
+            Ok(mut run) => driver.drive(&mut run).await,
+            Err(e) => Err(e),
+        };
+
+        // What the child spent (its own calls plus its own sub-agents') reaches the parent's pool once, whatever the ending.
+        let own = driver.spent().unwrap_or_default();
+        let counted = pool.combined(&own).and_then(|total| self.pool.add(&total));
+        if let Err(e) = counted {
+            return ToolOutcome::error(format!("the sub-agent's spend could not be counted: {e}"));
+        }
+
+        match result {
+            Ok(End::Done(text)) => ToolOutcome::ok(text),
+            Ok(End::Stopped) => {
+                let why = stop_text(stopped.lock().unwrap_or_else(|e| e.into_inner()).take());
+                ToolOutcome::error(format!("the sub-agent stopped before it finished: {why}"))
+            }
+            Err(e) => ToolOutcome::error(format!("the sub-agent failed: {e}")),
+        }
+    }
+}
