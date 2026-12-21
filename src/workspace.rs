@@ -207,7 +207,7 @@ impl fmt::Display for SandboxError {
 }
 impl std::error::Error for SandboxError {}
 
-/// The E2 seam, as far as this slice needs it. The AntSpawn-backed implementation is a later slice.
+/// Opens a session over a workspace. [`AntSpawnSandbox`](crate::AntSpawnSandbox) is the implementation over a `spawn` executable.
 pub trait Sandbox {
     fn open_session(&mut self, id: &str, workspace: &Workspace) -> Result<(), SandboxError>;
 }

@@ -36,6 +36,8 @@ pub struct BlobStore<B> {
 }
 
 impl<B: KeyedBlobs> BlobStore<B> {
+    /// A session store over any `KeyedBlobs` backend (such as `PersistBlobs`, with the `persistant` feature). Build the
+    /// same store over the same backend after a restart and `Driver::open` with the same session id resumes the saved run.
     pub fn new(blobs: B) -> Self {
         Self { blobs }
     }

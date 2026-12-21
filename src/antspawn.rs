@@ -36,7 +36,7 @@ pub trait Lines {
     fn recv(&mut self) -> Result<Option<String>, String>;
 }
 
-/// PathWhy a call failed.
+/// Why a session call failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SessionError {
     /// The process or pipe failed.

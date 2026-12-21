@@ -1,0 +1,126 @@
+# Sub-agents (design, ROADMAP S1)
+
+Status: design text only. No code. Read at `origin/main` bbd369a and this branch; sources are named per claim. The first code row is S2
+and waits until this text has been read.
+
+## 1. What a sub-agent is here
+
+A sub-agent is a **second `Driver` run, started by a tool call of the parent's `ToolHost`**, with its own session, its own model and tools
+and hooks, and its own turn and token limits. It is the sixth principle of `docs/LOOP-CORE.md` section 4 ("sub-agents are runs started by a
+tool, each with its own conversation and budget, reported to the parent as events"), made concrete over the types that exist:
+
+* A `Driver` is built from a session id, a `Model`, a `ToolHost`, a `SessionStore` and a `RunConfig` (`src/driver.rs`), and a run is
+  `open(prompt, max_turns)` then `drive(&mut run)`, which ends `End::Done(answer)` or `End::Stopped`.
+* The parent sees a child as **one tool call**: the call's `ToolOutcome` carries the child's final answer (`End::Done`) or an error
+  (`End::Stopped`, a `DriverError`, a refused write-back). The parent's model never sees the child's messages.
+* The child is not a thread of the parent's conversation: it has its own `SessionStore` entry, so it resumes on its own (below).
+
+## 2. Spawn and join
+
+Version 1 is synchronous: **spawn is the tool call and join is its outcome.** `SubAgentTool` implements `ToolHost`; its definition is
+`agent_run { task: string, role: string }`. `role` names a host-registered recipe (model, tools, hooks, limits); the model cannot pass a
+model name, a tool list or a limit, only a recipe name the host registered. `call` builds the child `Driver` from the recipe, opens it with
+`task`, drives it to the end and returns the outcome.
+
+Why not parallel in version 1: the driver runs the calls of one step in order, one `.await` at a time (`src/driver.rs`, the `CallTools`
+step). Two children in one step therefore run one after the other. A concurrent form (`agent_start` returns an id, `agent_wait` joins) needs the
+driver to run calls of a step concurrently, which is a separate change to the driver and a separate row (S4).
+
+A parent `ToolHost` that offers the model its own tools beside `agent_run` routes by tool name (a plain `ToolHost` of the host's that holds the
+`SubAgentTool` and its own tools; `docs` of `StagedWriteBackTool` shows the pattern).
+
+## 3. Session ids, resume, and no double work
+
+* The child's session id is `<parent session id>/<tool call id>`. The tool call id is the provider's; the parent's `Journal` already keys
+  tool outcomes by it (`src/journal.rs`).
+* If the parent restarts after a child finished, the journal returns the recorded outcome and the child does not run again.
+* If the parent restarts while a child was mid-run, the parent's call is re-issued, the same child session id is built over the same store, and
+  `open` loads the child's saved run (`Driver::open`: "resume the stored run, or start one from `prompt`"). The child continues; the task text
+  is used only when nothing is saved.
+* Children are stored in the same `SessionStore` as the parent under the derived id, so one backup covers both.
+
+### 3a. The session id is a provider-chosen string
+
+* **Over the blob-backed stores the id is safe as it stands.** The snapshot store, the inbox and the record log name a session through
+  one function (`src/names.rs`): lowercase ASCII letters, digits, `-` and `_` are kept and every other byte, `/`, `.`, `\`, a space,
+  uppercase and a NUL included, becomes `%XX`, with an `s_` prefix. So `parent/../../x` is stored as one plain name with no separator and no
+  dot, and two different ids never share a name (`%` is encoded too). An empty id is refused. `tests/subagent_ids.rs` pins this for nine
+  ids, over the snapshot store and the record log, and checks that every stored key is one plain name and that each id reads back its own
+  data.
+* **`MemoryStore` accepts any id as a map key**; it touches no file. A host's own `SessionStore` is the host's: the rule for it is "does not
+  use the id as a path without encoding", and the host's recipe is where to say so.
+
+### 3b. A child that died mid-run and a write-back that may have applied
+
+What exists today (`src/stagedwriteback.rs`, `docs/RUN-RECORD.md`): `write_back_staged_recorded` appends a `writeback.intent` (the set's hash
+and paths) **before** it sends `apply`, and a `writeback.done` after every outcome; if the intent cannot be recorded, nothing is applied. An
+intent with no `done` is an unfinished write-back, which `check_resume` reports and does not retry.
+
+A restarted child gets a **new `spawn` session** (the old process is gone), so the copy it works on is taken from the real tree as it stands
+now, partly applied or not; a re-issued `workspace_writeback` therefore computes a different set, and what was already applied is not in it.
+What remains is the same set being sent twice in one record session. S2 closes that, fail-closed:
+
+* Before sending `apply`, the recorded write-back reads the child's records (keyed by the child's session id). If it finds a `writeback.done`
+  with outcome `applied` for the set's hash, the outcome is `Refused("this set was already applied")`; if it finds a `writeback.intent` for
+  that hash with no `done`, the outcome is `Refused("an earlier write-back of this set did not finish; a person must check the real tree")`.
+  A record that cannot be read (damaged, listed as torn) refuses too: the same "damage is reported, never trusted" rule as `check_resume`.
+* Tests (S2, written first): a repeated intent is not re-applied (the fake session counts `apply` ops: one, not two); an unfinished intent
+  blocks the next write-back and the message says why; a damaged record refuses; the control: a different set under the same session still
+  applies.
+
+## 4. Budget and turn-limit inheritance
+
+* **Turns.** The child's turn limit is set by its recipe (the argument of its own `open`), never by the model. A recipe's limit is the most the
+  child gets. The parent's remaining turns are not exposed by `Driver` today and are not inherited; the host sizes recipes.
+* **Tokens.** The host sets the child's cap as `min(recipe cap, parent cap minus the parent's running spend)`, read through `Driver::spent()`
+  at the moment of the call, and installs it with `set_budget`. After the child ends, **the child's `Spent` is added to the parent's**, so
+  the parent's cap counts what its children spent. This needs one new method on `Driver` (S2: `add_spent(Spent)`); today a host that carries
+  `Spent` between drives can pass it by hand, but a tool inside the parent cannot reach the parent's running total.
+* **Unreported usage fails closed.** A child that ends with `StopReason::UsageUnreported` (a provider that reports no usage under a cap)
+  returns an error outcome to the parent; the parent's budget does not treat the child's spend as zero.
+* A child's budget stop returns an error outcome naming the reason; the parent decides what to do with it. It does not stop the parent.
+
+## 5. Approval stays with a person (fail-closed)
+
+* **No child can approve.** `WritePolicy` has no `Allow`; every write-back goes through an `Approver` the host wrote. A child never gets an
+  approver of its own: the recipe either offers the child no write-back tool, or hands it the host's one `Approver` (shared; the same
+  object that answers for the parent). With nobody at a terminal the host's approver is the one that returns `Decision::Deny`.
+* **Hooks only tighten.** A child's hooks are the parent's hooks (`PathPolicy`, `CommandPolicy`, `NetworkPolicy`, `SecretPolicy`) plus the
+  recipe's. A `Hook` can deny a tool call; no hook of a recipe can allow what the parent's denied. This needs a way to run two hooks in order
+  (S3: a `HookChain` that returns the first `Deny` or stop), which does not exist today (`Driver::set_hook` takes one `Hook`).
+* **A child's `agent_run` is off by default.** A recipe may list `agent_run` among its own tools, but the host sets a depth limit (default 1:
+  a child cannot start children); a call past the limit returns an error outcome.
+* **A refused write-back is an ordinary tool error** in the child; it never propagates as an approval.
+* **A declined write-back reaches the parent as an error.** The write-back tool answers a decline with an error outcome inside the child
+  (`the person declined the write-back`), and the child's model may still finish with an ordinary answer. `SubAgentTool` therefore wraps the
+  shared `Ledger` for the length of the child's run and counts lines whose outcome is `denied`, `policy-deny` or `not-copy-back`; if the
+  count is above zero when the child ends, the parent's outcome is an **error** whose text says the sub-agent's write-back was declined and the
+  real project is untouched, followed by the child's answer. With nobody present the host's approver returns `Decision::Deny`, so a
+  child that asks always lands here. Test (S2, written first): a child offered the write-back tool under a decline-all approver asks once; the
+  parent's `ToolOutcome` has `is_error` true, names the decline, and the host's real directory is unchanged.
+
+## 6. What a parent sees of a child
+
+* **Ledger.** The audit lines of a child's write-backs go to the **same `Ledger`** as the parent's, one line each. `LedgerLine` has no field for
+  who wrote, so a line from a child cannot be told from one of the parent's; the fix is a field `agent: Option<String>` (the child's session
+  id), which changes a public struct and so is a breaking change; it rides with W14 (the fail-closed `Ledger`), whose own change to the
+  `Ledger` trait is already breaking, so one release carries both.
+* **Events.** The child's `Event`s are forwarded to the parent's `EventSink` wrapped with the child's id. `Event` is an enum without
+  `#[non_exhaustive]`, so a new variant (`Child { id, event }`) is a breaking change; it rides in the same release. A host that does not
+  forward gets no child events.
+* **Run record.** Write-back intents and outcomes of a child go to the run record under the child's session id (`Records` is keyed by
+  session), not the parent's.
+
+## 7. What this design does not decide
+
+* Concurrent children (S4, needs a driver change).
+* A child that uses a different engine from the parent: a saved session belongs to the engine that wrote it (crate docs), so a child of a
+  different engine resumes only with that engine.
+* Cost across providers: tokens only; a money cap is H1 (fleet cap, blocked).
+
+## 8. Sources
+
+`docs/LOOP-CORE.md` section 4 (sub-agents are runs started by a tool); `docs/GOOSE-ASSESSMENT.md` (goose has a `subagent` module: the names
+only were read, not its code, so nothing here is borrowed from it); `src/driver.rs` (`open`, `drive`, `set_budget`, `spent`, `set_hook`, the
+`CallTools` step); `src/journal.rs`; `src/budget.rs`; `src/hook.rs`; `src/writeback.rs` (`WritePolicy`, `Approver`, `Ledger`,
+`LedgerLine`); `src/stagedwriteback.rs`; `src/events.rs`; `ROADMAP.md` W14.

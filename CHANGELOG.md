@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.3] — test and docs: public-API policy tests, a Unix `ChildLines` test, examples, design text for sub-agents
+
+Tests for `NetworkPolicy`, `SecretPolicy`, their error types and `FileStamp` through the public API (`tests/policies_public.rs`).
+
+Doc comments: `End::Done` says what its string is; `SessionError`, `Model` and `Sandbox` are described by what they do.
+
+The crate-level docs are rewritten to describe what the crate does now, with a first run as a doctest; `BlobStore::new` is documented.
+
+A workflow, `live-spawn`, runs the live antspawn test on a self-hosted runner (push to main and manual dispatch only), building `spawn` from a pinned antspawn commit.
+
+Examples `writeback` and `persistent`; `docs/SUBAGENTS.md` (design text for sub-agents) and ROADMAP rows S1-S4 and W14; a Unix test that dropping `ChildLines` waits for the child; the mutation ledger gains the `model.rs` and `driver.rs` re-runs and antspawn's second run.
+
 ## [0.10.2] — test: the live antspawn test reports as ignored, bounds its wait and checks the host root
 
 `tests/antspawn_live.rs` is now `#[ignore]`d, so a default run reports it as ignored and not as passed; with `--ignored` and `AGENT_LOOP_LIVE_SPAWN` unset it fails. It runs the session on a worker thread and fails after 90 seconds, and it checks that a staged file has not reached the host root and that nothing else is staged. ROADMAP W13 records the antspawn lane's first run of the earlier version (passed, 10.42 s) and the corrected expectation for the mutation run. Dependency floors move to the latest releases: `persistant` 0.30.21 (the lock moves with it, six crates), `futures` 0.3.34, `serde` 1.0.230, `tokio` 1.54.2 (the other three were already locked there). The README and the `src/run.rs` module doc now word "saved sessions are engine-specific" as a design statement (no test resumes a session on another engine). A CI job, `ignored tests are the declared set` (`tools/check-ignored.py`), lists the ignored tests and fails unless they are exactly the live test, so a second `#[ignore]` cannot appear unseen. `docs/HARNESS-ADAPTER.md` gains section 8: the codex app-server and goose method lists, read by name at two commits (soft stop and usage are reachable; no spend-cap method seen). The README names how to resume a saved run (`open` again with the same session id and store); ROADMAP W10 records a third README trial. The antspawn lane's runs against a real `spawn` are recorded (ROADMAP W13, `docs/MUTATION.md`): the live test passed, and of the 7 mutants in `ChildLines` and `open_session` 4 were caught, 1 unviable, 1 timed out (`send`) and 1 survived (`ChildLines::drop`). `docs/MUTATION.md` gains `src/model.rs` (10 mutants: 2 missed, both on `ModelError`; tests added, re-run pending) and the list of 16 public names no test mentions by name.
@@ -18,7 +30,7 @@ Adds tests that a summariser's model calls are counted in `Driver::spent()` and 
 
 `docs/MUTATION.md` starts a mutation ledger: 16 hand-picked mutants across `journal`, `blobstore`, `argtext`, `changeset`, `writeback` and `records` (all caught), and a `cargo mutants` run on 26 files (723 mutants: 60 missed on the first run, 52 given a test and caught on filtered re-runs, 8 not killed and named in the ledger: 2 equivalent by reasoning, 6 in `antspawn`'s process pipe and sandbox that need a real `spawn` and are untested; 3 timeouts in `secretpolicy`, not counted as caught). `hook`'s 5 mutants were all unviable, so it is covered by direct tests and six hand-written mutants instead, and the ledger says what it still lacks. ROADMAP X4 records the open decision on `RunConfig::max_turns` (wire it to the run, or remove it); `Driver::open` carries the turn limit today. `UPGRADING.md` covers the breaking 0.8.0 and 0.9.0. The README names the quickstart's extra dependencies and the `Driver` wiring order (a second, subagent-run trial of the README on 0.9.2; W10), ROADMAP gains rows G1, H1 and E1, and the `toml` and `sha2` floors move to the locked 1.2.3 and 0.11.3.
 
-The README and the rustdoc of `RunConfig::max_turns` now say which turn limit applies: the `max_turns` argument of `Driver::open` limits a run and `RunConfig::max_turns` does not (new `tests/maxturns.rs`: a run of three model calls finishes under `open(.., 3)` with a config of 1, and fails under `open(.., 1)` and `open(.., 2)` with a config of 8). The doc comment on `RunConfig::max_turns` said the opposite.
+The README and the rustdoc state which turn limit applies: the `max_turns` argument of `Driver::open` (new `tests/maxturns.rs`: a run of three model calls finishes under `open(.., 3)` and fails under `open(.., 1)` and `open(.., 2)`).
 
 Test fix: the real-`fs` tests in `tests/blob_store.rs` and `tests/records.rs` named their temporary directory from the process id and the clock alone; on macOS CI two of them failed with sequence conflicts (`expected 0, actual 1` and `expected 1, actual 0`), which fits two tests sharing one directory in the same clock tick (probable cause, not proven). Each directory name now also carries a per-process counter.
 

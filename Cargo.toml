@@ -1,6 +1,6 @@
 [package]
 name = "agent-loop"
-version = "0.10.2"
+version = "0.10.3"
 edition = "2024"
 rust-version = "1.97.1"
 description = "Agent loop core: our Model, ToolHost and SessionStore traits and a driver over rig-agent's sans-I/O run. Early; not published."
@@ -28,3 +28,7 @@ tokio = { version = "1.54.2", features = ["macros", "rt"] }
 [features]
 # Records stored through PersistAnt (docs/RUN-RECORD.md). Off by default: it pulls in OpenDAL.
 persistant = ["dep:persistant"]
+
+[[example]]
+name = "persistent"
+required-features = ["persistant"]
