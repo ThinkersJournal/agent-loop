@@ -277,3 +277,18 @@ Eight hand-made single-site mutants on the branch `sub-agents` (`cargo test --te
 | the pool's lock moved to `src/moved.rs` as `Mutex<crate::Spent>` with an `.await` | the same test |
 
 The await scan first matched any file with `Mutex` and `Spent` in its code, which also matched `src/subagent.rs` (its own mutex, and `async fn call`), so it failed on the real code; it now looks for a line that puts `Mutex<` around `Spent` or `PoolState`.
+
+## `subagent.rs`: declined write-backs (`CountingLedger`, `DeclineCounter`) (2026-12-21, by hand, not a cargo-mutants run)
+
+Six hand-made single-site mutants on the branch `sub-agents` (`cargo test --test subagent_decline --test subagent --test spend_pool --lib`; real code: 17 unit, 12 `spend_pool`, 11 `subagent` and 5 `subagent_decline` tests pass, 0 fail), each restored from a backup; the diff size printed before each run was one changed line.
+
+| Mutant | Failing tests |
+|---|---|
+| declines are never counted | 4 of the 5 `subagent_decline` tests |
+| a count at or above the earlier one is a decline (`>=` for `>`) | 4 `subagent` tests and 3 `subagent_decline` tests |
+| an earlier child's declines count (`> 0` for `> declined_before`) | `only_this_childs_declines_count_not_an_earlier_childs` |
+| an `approved` line counts as a decline | the ledger test, `an_approved_write_back_is_an_ordinary_answer_...`, the earlier-child test |
+| `policy-deny` is not counted | `the_counting_ledger_counts_a_person_saying_no_and_a_policy_refusing_and_forwards_every_line` |
+| the counting ledger does not forward the line | the ledger test and the declined-write-back test |
+
+Two things went wrong on the way and were corrected: a test that sent a policy-refused write-back through a driver failed on the real code (the tool is hidden from the model under that policy, so the driver rejects the call), and was replaced by the direct ledger test; and two mutants did not apply on the first run because `cargo fmt` had split their anchor over lines, so their first results were empty and were re-run.

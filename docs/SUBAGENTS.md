@@ -107,12 +107,15 @@ What remains is the same set being sent twice in one record session. S2 closes t
   a child cannot start children); a call past the limit returns an error outcome.
 * **A refused write-back is an ordinary tool error** in the child; it never propagates as an approval.
 * **A declined write-back reaches the parent as an error.** The write-back tool answers a decline with an error outcome inside the child
-  (`the person declined the write-back`), and the child's model may still finish with an ordinary answer. `SubAgentTool` therefore wraps the
-  shared `Ledger` for the length of the child's run and counts lines whose outcome is `denied`, `policy-deny` or `not-copy-back`; if the
-  count is above zero when the child ends, the parent's outcome is an **error** whose text says the sub-agent's write-back was declined and the
-  real project is untouched, followed by the child's answer. With nobody present the host's approver returns `Decision::Deny`, so a
-  child that asks always lands here. Test (S2, written first): a child offered the write-back tool under a decline-all approver asks once; the
-  parent's `ToolOutcome` has `is_error` true, names the decline, and the host's real directory is unchanged.
+  (`the person declined the write-back`), and the child's model may still finish with an ordinary answer. The host therefore wraps the ledger of the
+  child's write-back tool in a `CountingLedger` over a `DeclineCounter` and puts the same counter in the recipe (`Recipe::declines`). The ledger passes every line on and counts
+  those whose outcome is `denied`, `policy-deny` or `not-copy-back`; if the count rose during the child's run and the child finished, the parent's
+  outcome is an **error** whose text says the sub-agent's write-back was declined and the real project is untouched, followed by the child's answer.
+  Only the increase during this child's run counts, so one counter can serve several children. A recipe with no counter is not checked: the tool can
+  count only what the host wired through. With nobody present the host's approver returns `Decision::Deny`, so a child that asks always lands here.
+  `tests/subagent_decline.rs`: a decline-all approver is asked once, the parent's outcome is an error naming the decline and carrying the child's answer, the real tree is
+  unchanged; an approving approver gives an ordinary answer. (A policy that refuses write-back hides the tool from the model, so those ledger
+  lines come only from a direct call; the ledger test covers every outcome.)
 
 ## 6. What a parent sees of a child
 
