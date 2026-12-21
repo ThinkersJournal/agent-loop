@@ -1,0 +1,3 @@
+kind: `SpendPool` and `PooledCap`: what a run's tools spent counts toward its token cap
+---
+`SpendPool` is a shared tally a tool adds a `Spent` to (a sub-agent's model calls); `PooledCap` wraps a `BudgetPolicy` and asks it about the run's own spend plus the pool at each model-call boundary, so a cap on a run counts what its tools spent. A pool whose lock was poisoned reports `PoolPoisoned` and `PooledCap` stops the run. A nested sub-agent has a pool of its own and its total is added once to its parent's. Verified by `tests/spend_pool.rs` and two unit tests in `src/budget.rs`; `docs/MUTATION.md` has five hand-made mutants the tests catch. `docs/SUBAGENTS.md` section 4 describes the design.

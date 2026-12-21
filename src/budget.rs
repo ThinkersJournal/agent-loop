@@ -8,6 +8,7 @@
 //!
 //! **Resume:** nothing is added to saved state. The host reads [`crate::Driver::spent`] when a drive ends, keeps it, and passes it
 //! back as `carried` to [`crate::Driver::set_budget`] on the next drive.
+#![deny(clippy::await_holding_lock)]
 
 /// Cumulative tokens. A counter the provider never reported is `None`: unknown, not zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -52,6 +53,126 @@ impl Spent {
                 self.unsplit = plus(self.unsplit, Some(extra));
             }
         }
+    }
+}
+
+/// A [`SpendPool`] whose lock was poisoned: a thread panicked while it held the lock, so what was spent is no longer known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoolPoisoned;
+
+impl std::fmt::Display for PoolPoisoned {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the spend pool is poisoned (a thread panicked while updating it); what was spent is unknown")
+    }
+}
+impl std::error::Error for PoolPoisoned {}
+
+/// Tokens a run's tools spent on its behalf (a sub-agent's model calls), shared with the run's budget by cloning: every clone is the
+/// same pool. A tool adds what it spent with [`Self::add`]; a [`PooledCap`] over the same pool counts it toward the run's cap at the
+/// next model-call boundary. Counters are summed as [`Spent`] counts them: one never reported stays `None`.
+///
+/// **What goes in:** only what a tool spent, once. The run's own spend is not added to the pool (the driver keeps it), so the run's total
+/// is its own spend plus the pool ([`Self::combined`]). **A pool that cannot be read is not zero:** a poisoned lock makes [`Self::add`]
+/// and [`Self::spent`] return [`PoolPoisoned`], and a [`PooledCap`] stops the run on it. **Nesting:** a sub-agent that starts its own
+/// sub-agents gets a pool of its own; when it ends, its total ([`Self::combined`] with its own spend) is added once to its parent's pool, so each
+/// level's cap counts that level and below, not its siblings or its parents.
+///
+/// The lock is held only inside these methods, which are not `async`; it is never held across an `.await`.
+#[derive(Clone, Debug, Default)]
+pub struct SpendPool(std::sync::Arc<std::sync::Mutex<Spent>>);
+
+impl SpendPool {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add `other` to the pool.
+    pub fn add(&self, other: &Spent) -> Result<(), PoolPoisoned> {
+        let mut pooled = self.0.lock().map_err(|_| PoolPoisoned)?;
+        pooled.input = sum(pooled.input, other.input);
+        pooled.output = sum(pooled.output, other.output);
+        pooled.unsplit = sum(pooled.unsplit, other.unsplit);
+        Ok(())
+    }
+
+    /// What has been added so far.
+    pub fn spent(&self) -> Result<Spent, PoolPoisoned> {
+        self.0.lock().map(|g| *g).map_err(|_| PoolPoisoned)
+    }
+
+    /// `own` plus the pool: the total of a run and what its tools spent.
+    pub fn combined(&self, own: &Spent) -> Result<Spent, PoolPoisoned> {
+        let pooled = self.spent()?;
+        Ok(Spent {
+            input: sum(own.input, pooled.input),
+            output: sum(own.output, pooled.output),
+            unsplit: sum(own.unsplit, pooled.unsplit),
+        })
+    }
+}
+
+fn sum(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(0).saturating_add(b.unwrap_or(0))),
+    }
+}
+
+/// A [`BudgetPolicy`] that asks `inner` about the run's own spend plus a [`SpendPool`]'s: a cap on the run counts what its tools
+/// spent. Install it with [`crate::Driver::set_budget`]; the tool adds to the same pool. **If the pool is poisoned the run stops**
+/// (`BudgetDecision::Stop`), because what was spent can no longer be known.
+pub struct PooledCap<P> {
+    inner: P,
+    pool: SpendPool,
+}
+
+impl<P: BudgetPolicy> PooledCap<P> {
+    pub fn new(inner: P, pool: SpendPool) -> Self {
+        Self { inner, pool }
+    }
+}
+
+impl<P: BudgetPolicy> BudgetPolicy for PooledCap<P> {
+    fn check(&mut self, spent: &Spent) -> BudgetDecision {
+        match self.pool.combined(spent) {
+            Ok(all) => self.inner.check(&all),
+            Err(e) => BudgetDecision::Stop(e.to_string()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Poison `pool`'s lock the way a panicking tool would: a thread panics while holding it.
+    fn poison(pool: &SpendPool) {
+        let p = pool.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = p.0.lock().unwrap();
+            panic!("a tool panicked while holding the pool");
+        })
+        .join();
+    }
+
+    #[test]
+    fn a_poisoned_pool_stops_the_run_and_does_not_read_as_zero() {
+        let pool = SpendPool::new();
+        poison(&pool);
+        assert_eq!(pool.spent(), Err(PoolPoisoned));
+        assert_eq!(pool.add(&Spent::default()), Err(PoolPoisoned));
+        let mut cap = PooledCap::new(crate::TokenCap::new(1_000_000), pool);
+        assert!(matches!(
+            cap.check(&Spent::default()),
+            BudgetDecision::Stop(why) if why.contains("poisoned")
+        ));
+    }
+
+    #[test]
+    fn a_pool_that_was_never_poisoned_does_not_stop_the_run() {
+        // The control for the test above: the same cap and spend with a healthy pool.
+        let mut cap = PooledCap::new(crate::TokenCap::new(1_000_000), SpendPool::new());
+        assert_eq!(cap.check(&Spent::default()), BudgetDecision::Continue);
     }
 }
 

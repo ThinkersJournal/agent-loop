@@ -74,8 +74,15 @@ What remains is the same set being sent twice in one record session. S2 closes t
   child gets. The parent's remaining turns are not exposed by `Driver` today and are not inherited; the host sizes recipes.
 * **Tokens.** The host sets the child's cap as `min(recipe cap, parent cap minus the parent's running spend)`, read through `Driver::spent()`
   at the moment of the call, and installs it with `set_budget`. After the child ends, **the child's `Spent` is added to the parent's**, so
-  the parent's cap counts what its children spent. This needs one new method on `Driver` (S2: `add_spent(Spent)`); today a host that carries
-  `Spent` between drives can pass it by hand, but a tool inside the parent cannot reach the parent's running total.
+  the parent's cap counts what its children spent. A tool cannot call a method on the driver that is running it (`ToolHost::call` has no
+  access to it), so this is a shared `SpendPool` instead: the host clones one pool into the `SubAgentTool` and into a `PooledCap` that wraps the parent's
+  policy (`Driver::set_budget(PooledCap::new(TokenCap::new(n), pool), Spent::default())`); the tool adds the child's `Spent` to the pool and the cap
+  adds the pool to the run's own spend at the next model-call boundary. No change to `Driver`; `SpendPool` and `PooledCap` are the new public items,
+  `tests/spend_pool.rs`. The pool holds only what children spent, once; the run's own spend stays in the driver, and the run's total is its own plus
+  the pool (`SpendPool::combined`). A pool whose lock was poisoned (a thread panicked while updating it) is unknown spend, not zero: `add` and
+  `spent` return `PoolPoisoned` and `PooledCap` stops the run. The lock is held only inside non-`async` methods, never across an `.await`.
+  **Nesting:** a sub-agent that starts its own sub-agents gets a pool of its own; when it ends, its total (its own spend plus its pool) is added once
+  to its parent's pool. Each level's cap therefore counts that level and everything below it, not its siblings or its parents.
 * **Unreported usage fails closed.** A child that ends with `StopReason::UsageUnreported` (a provider that reports no usage under a cap)
   returns an error outcome to the parent; the parent's budget does not treat the child's spend as zero.
 * A child's budget stop returns an error outcome naming the reason; the parent decides what to do with it. It does not stop the parent.

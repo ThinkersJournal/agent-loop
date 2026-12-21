@@ -231,3 +231,16 @@ Two hand-made mutants on the branch `fail-closed-ledger`; a whole-file `cargo mu
 `cargo mutants --file src/writeback.rs --file src/stagedwriteback.rs -j 1 --all-features` (cargo-mutants 27.1.0) through the slot, on the branch `fail-closed-ledger` at 94b92a9 (clean tree). Baseline 136 s build + 23 s test, test timeout auto-set to 119 s.
 
 **64 mutants tested in 37 min: 43 caught, 21 unviable, 0 missed, 0 timeouts; exit code 0.** The count agrees with `cargo mutants --list` for the two files (40 + 24). Unviable mutants do not compile and were not run. This run covers the audit-line gate, `Audit`, `FsLedger` and the existing write-back code in the two files; it is a run of one ref, not of later commits.
+## `budget.rs`: `SpendPool` and `PooledCap` (2026-12-21, by hand, not a cargo-mutants run)
+
+Five hand-made single-site mutants on the branch `sub-agents`, each restored from a backup after its run (`cargo test --lib --test spend_pool`). A whole-file `cargo mutants` run on `src/budget.rs` has not been done for the new code.
+
+| Mutant | Caught by |
+|---|---|
+| `PooledCap::check` asks the inner policy about the run's own spend, ignoring the pool | 5 of the 9 tests in `tests/spend_pool.rs` |
+| `SpendPool::combined` adds the run's own spend to the pool (double counting) | 4 of the 9 in `tests/spend_pool.rs` |
+| a poisoned pool makes `PooledCap` continue | `budget::tests::a_poisoned_pool_stops_the_run_and_does_not_read_as_zero` |
+| a poisoned pool is read as an empty pool | the same unit test |
+| an `async fn` with an `.await` in `src/budget.rs` | `the_pool_module_has_no_await_so_its_lock_is_never_held_across_one` |
+
+With the real code all 9 integration tests and both unit tests pass. The source scan in the last row is a blunt check; `#![deny(clippy::await_holding_lock)]` at the top of the module is the guard.
