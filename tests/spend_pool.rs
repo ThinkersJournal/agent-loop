@@ -215,16 +215,32 @@ fn a_sub_agent_of_a_sub_agent_has_a_pool_of_its_own_and_its_total_reaches_the_pa
 }
 
 #[test]
-fn the_pool_module_has_no_await_so_its_lock_is_never_held_across_one() {
-    // The lock lives only inside `SpendPool` methods; this pins that `src/budget.rs` has no `async` or `.await` at all
-    // (and the module denies `clippy::await_holding_lock`).
-    let src = include_str!("../src/budget.rs");
-    let code: String = src
-        .lines()
-        .filter(|l| !l.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(!code.contains(".await"), "an await in src/budget.rs");
-    assert!(!code.contains("async "), "an async fn in src/budget.rs");
-    assert!(code.contains("await_holding_lock"));
+fn the_file_that_holds_the_pools_lock_has_no_await_so_it_is_never_held_across_one() {
+    // The scan finds every file in `src/` whose code holds the pool's lock (the text `Mutex<Spent>`), wherever the pool is moved or
+    // renamed, and requires that none of them has `async ` or `.await` outside a `//` comment line and that each denies
+    // `clippy::await_holding_lock`. The control: at least one file is found.
+    let mut found = vec![];
+    for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&path).unwrap();
+        let code: String = src
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !code.contains("Mutex<Spent>") {
+            continue;
+        }
+        assert!(!code.contains(".await"), "an await in {path:?}");
+        assert!(!code.contains("async "), "an async fn in {path:?}");
+        assert!(
+            code.contains("await_holding_lock"),
+            "{path:?} lacks the deny"
+        );
+        found.push(path);
+    }
+    assert!(!found.is_empty(), "no file holds a Mutex<Spent>");
 }

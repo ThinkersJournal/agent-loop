@@ -241,6 +241,6 @@ Five hand-made single-site mutants on the branch `sub-agents`, each restored fro
 | `SpendPool::combined` adds the run's own spend to the pool (double counting) | 4 of the 9 in `tests/spend_pool.rs` |
 | a poisoned pool makes `PooledCap` continue | `budget::tests::a_poisoned_pool_stops_the_run_and_does_not_read_as_zero` |
 | a poisoned pool is read as an empty pool | the same unit test |
-| an `async fn` with an `.await` in `src/budget.rs` | `the_pool_module_has_no_await_so_its_lock_is_never_held_across_one` |
+| an `async fn` with an `.await` in `src/budget.rs` | `the_file_that_holds_the_pools_lock_has_no_await_so_it_is_never_held_across_one` |
 
 With the real code all 9 integration tests and both unit tests pass. The source scan in the last row is a blunt check; `#![deny(clippy::await_holding_lock)]` at the top of the module is the guard.
