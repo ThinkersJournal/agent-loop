@@ -225,3 +225,9 @@ Two hand-made mutants on the branch `fail-closed-ledger`; a whole-file `cargo mu
 
 - `Audit::gate` made to return `Ok` after a failed line: four tests fail in three binaries (`a_ledger_that_cannot_write_the_approved_line_stops_the_apply` and the tool test in `tests/writeback.rs`, `..._leaves_no_intent_and_no_change` in `tests/writeback_recorded.rs`, `..._means_apply_is_never_sent` in `tests/stagedwriteback.rs`); the same tests pass with the real gate, and the controls with a working ledger pass in both.
 - `FsLedger::record` made to turn a write error into `Ok(())`, run on Linux (WSL, Ubuntu 24.04): `tests/fs_ledger.rs` `dev_full::a_ledger_file_that_cannot_be_written_stops_the_apply` fails, the other three pass; with the real code all four pass. That test is `cfg(target_os = "linux")` (it writes to `/dev/full`), so on Windows and macOS CI the test file runs three tests.
+
+## `writeback.rs` and `stagedwriteback.rs`: whole-file `cargo mutants` run (2026-12-21, ref 94b92a9)
+
+`cargo mutants --file src/writeback.rs --file src/stagedwriteback.rs -j 1 --all-features` (cargo-mutants 27.1.0) through the slot, on the branch `fail-closed-ledger` at 94b92a9 (clean tree). Baseline 136 s build + 23 s test, test timeout auto-set to 119 s.
+
+**64 mutants tested in 37 min: 43 caught, 21 unviable, 0 missed, 0 timeouts; exit code 0.** The count agrees with `cargo mutants --list` for the two files (40 + 24). Unviable mutants do not compile and were not run. This run covers the audit-line gate, `Audit`, `FsLedger` and the existing write-back code in the two files; it is a run of one ref, not of later commits.
