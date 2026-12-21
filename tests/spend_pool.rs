@@ -244,3 +244,40 @@ fn the_file_that_holds_the_pools_lock_has_no_await_so_it_is_never_held_across_on
     }
     assert!(!found.is_empty(), "no file holds a Mutex of Spent");
 }
+
+#[test]
+fn a_pool_that_knows_the_cap_says_what_is_left_and_never_goes_below_zero() {
+    let pool = SpendPool::new();
+    assert_eq!(
+        pool.remaining().unwrap(),
+        None,
+        "no cap known: nothing to say"
+    );
+    let mut cap = PooledCap::capped(100, pool.clone());
+    assert_eq!(pool.remaining().unwrap(), Some(100));
+    // The run's own spend, as the cap saw it at the last boundary, and what its tools added, both come off.
+    let _ = cap.check(&spent(30));
+    assert_eq!(pool.remaining().unwrap(), Some(70));
+    pool.add(&spent(20)).unwrap();
+    assert_eq!(pool.remaining().unwrap(), Some(50));
+    // Over the cap: zero, not a wrapped number.
+    let _ = cap.check(&spent(150));
+    assert_eq!(pool.remaining().unwrap(), Some(0));
+}
+
+#[test]
+fn a_cap_the_pool_was_not_told_leaves_remaining_unknown_even_after_a_check() {
+    let pool = SpendPool::new();
+    let mut cap = PooledCap::new(TokenCap::new(100), pool.clone());
+    let _ = cap.check(&spent(30));
+    assert_eq!(pool.remaining().unwrap(), None);
+}
+
+#[test]
+fn a_capped_pool_stops_at_the_cap_like_a_token_cap_over_the_combined_spend() {
+    let pool = SpendPool::new();
+    pool.add(&spent(40)).unwrap();
+    let mut cap = PooledCap::capped(100, pool);
+    assert!(matches!(cap.check(&spent(60)), BudgetDecision::Stop(_)));
+    assert_eq!(cap.check(&spent(59)), BudgetDecision::Continue);
+}

@@ -79,7 +79,15 @@ impl std::error::Error for PoolPoisoned {}
 ///
 /// The lock is held only inside these methods, which are not `async`; it is never held across an `.await`.
 #[derive(Clone, Debug, Default)]
-pub struct SpendPool(std::sync::Arc<std::sync::Mutex<Spent>>);
+pub struct SpendPool(std::sync::Arc<std::sync::Mutex<PoolState>>);
+
+/// What a pool holds: what tools added, the run's own spend as its cap last saw it, and the cap if the pool was told one.
+#[derive(Debug, Default)]
+struct PoolState {
+    pooled: Spent,
+    own: Spent,
+    cap: Option<u64>,
+}
 
 impl SpendPool {
     pub fn new() -> Self {
@@ -88,7 +96,8 @@ impl SpendPool {
 
     /// Add `other` to the pool.
     pub fn add(&self, other: &Spent) -> Result<(), PoolPoisoned> {
-        let mut pooled = self.0.lock().map_err(|_| PoolPoisoned)?;
+        let mut state = self.0.lock().map_err(|_| PoolPoisoned)?;
+        let pooled = &mut state.pooled;
         pooled.input = sum(pooled.input, other.input);
         pooled.output = sum(pooled.output, other.output);
         pooled.unsplit = sum(pooled.unsplit, other.unsplit);
@@ -97,7 +106,33 @@ impl SpendPool {
 
     /// What has been added so far.
     pub fn spent(&self) -> Result<Spent, PoolPoisoned> {
-        self.0.lock().map(|g| *g).map_err(|_| PoolPoisoned)
+        self.0.lock().map(|g| g.pooled).map_err(|_| PoolPoisoned)
+    }
+
+    /// Record the run's own spend, as its cap saw it at a model-call boundary ([`PooledCap`] does this at every check).
+    pub fn publish_own(&self, own: &Spent) -> Result<(), PoolPoisoned> {
+        self.0.lock().map_err(|_| PoolPoisoned)?.own = *own;
+        Ok(())
+    }
+
+    /// Tell the pool the cap the run is under ([`PooledCap::capped`] does this), so [`Self::remaining`] can say what is left.
+    pub fn set_cap(&self, cap: u64) -> Result<(), PoolPoisoned> {
+        self.0.lock().map_err(|_| PoolPoisoned)?.cap = Some(cap);
+        Ok(())
+    }
+
+    /// The cap minus the run's own spend at its last boundary minus what the pool holds, never below zero; `None` when the pool was not told a
+    /// cap. **Stale by at most one boundary:** the run's own spend is the figure at its last check, so the model call since then is not in it.
+    pub fn remaining(&self) -> Result<Option<u64>, PoolPoisoned> {
+        let state = self.0.lock().map_err(|_| PoolPoisoned)?;
+        Ok(state.cap.map(|cap| {
+            let used = state
+                .own
+                .total()
+                .unwrap_or(0)
+                .saturating_add(state.pooled.total().unwrap_or(0));
+            cap.saturating_sub(used)
+        }))
     }
 
     /// `own` plus the pool: the total of a run and what its tools spent.
@@ -132,8 +167,18 @@ impl<P: BudgetPolicy> PooledCap<P> {
     }
 }
 
+impl PooledCap<TokenCap> {
+    /// A [`TokenCap`] of `cap` over the run's own spend plus the pool, and the cap told to the pool, so a [`crate::SubAgentTool`] over the same pool can
+    /// size a child to what is left ([`SpendPool::remaining`]).
+    pub fn capped(cap: u64, pool: SpendPool) -> Self {
+        let _ = pool.set_cap(cap); // a poisoned pool is reported by the first check, which stops the run
+        Self::new(TokenCap::new(cap), pool)
+    }
+}
+
 impl<P: BudgetPolicy> BudgetPolicy for PooledCap<P> {
     fn check(&mut self, spent: &Spent) -> BudgetDecision {
+        let _ = self.pool.publish_own(spent); // a poisoned pool is reported just below
         match self.pool.combined(spent) {
             Ok(all) => self.inner.check(&all),
             Err(e) => BudgetDecision::Stop(e.to_string()),

@@ -269,3 +269,107 @@ async fn a_parent_capped_through_the_pool_stops_after_its_children_spend() {
     assert_eq!(pool.spent().unwrap().total(), Some(20));
     assert_eq!(d.spent().unwrap().total(), Some(20));
 }
+
+/// A pool as a parent run's `PooledCap::capped(cap, ..)` leaves it after a boundary at which the run had spent `own`.
+fn pool_after_boundary(cap: u64, own: u64) -> SpendPool {
+    let pool = SpendPool::new();
+    let mut c = PooledCap::capped(cap, pool.clone());
+    let _ = agent_loop::BudgetPolicy::check(
+        &mut c,
+        &Spent {
+            input: Some(own),
+            output: None,
+            unsplit: None,
+        },
+    );
+    pool
+}
+
+#[tokio::test]
+async fn a_childs_cap_shrinks_to_what_the_parent_has_left() {
+    // The parent's cap is 100 and it had spent 90 at its last boundary: the child may spend 10, whatever its recipe says.
+    let (pool, store) = (pool_after_boundary(100, 90), Shared::default());
+    let s = store.clone();
+    let mut t = tool_with(&pool, move |_| {
+        let mut r = recipe(tool_then("never"), &s);
+        r.token_cap = Some(50);
+        Some(r)
+    });
+    let out = run(&mut t, "c1", args("t", "r")).await;
+    assert!(out.is_error, "{}", out.text);
+    assert!(out.text.contains("token cap 10"), "{}", out.text);
+}
+
+#[tokio::test]
+async fn a_recipe_cap_below_what_the_parent_has_left_still_applies() {
+    let (pool, store) = (pool_after_boundary(100, 10), Shared::default());
+    let s = store.clone();
+    let mut t = tool_with(&pool, move |_| {
+        let mut r = recipe(tool_then("never"), &s);
+        r.token_cap = Some(5);
+        Some(r)
+    });
+    let out = run(&mut t, "c1", args("t", "r")).await;
+    assert!(out.text.contains("token cap 5"), "{}", out.text);
+}
+
+#[tokio::test]
+async fn a_parent_with_nothing_left_declines_the_child_without_starting_it() {
+    for own in [100, 120] {
+        let (pool, store) = (pool_after_boundary(100, own), Shared::default());
+        let built = Arc::new(Mutex::new(0u32));
+        let (s, b) = (store.clone(), built.clone());
+        let mut t = tool_with(&pool, move |_| {
+            *b.lock().unwrap() += 1;
+            Some(recipe(answer("x"), &s))
+        });
+        let out = run(&mut t, "c1", args("t", "r")).await;
+        assert!(out.is_error, "{}", out.text);
+        assert!(out.text.contains("no tokens left"), "{}", out.text);
+        assert_eq!(*built.lock().unwrap(), 0, "no recipe was built");
+        assert!(store.load("parent/c1").unwrap().is_none());
+        assert_eq!(pool.spent().unwrap(), Spent::default());
+    }
+}
+
+/// A child that makes `n` tool calls and then answers: `n + 1` model calls of 10 tokens each.
+fn long_child(n: usize) -> Mock {
+    let mut turns: Vec<Vec<E>> = (0..n)
+        .map(|i| {
+            vec![
+                E::tool_call(format!("t{i}"), "ping", serde_json::json!({})),
+                ten(),
+            ]
+        })
+        .collect();
+    turns.push(vec![E::text("done"), ten()]);
+    Mock(MockCompletionModel::from_stream_turns(turns))
+}
+
+#[tokio::test]
+async fn the_parents_total_stays_within_its_cap_plus_one_parent_call_plus_one_child_call() {
+    // Parent cap 30; the parent makes one model call (10) that starts a child able to spend 60. The child's cap is what the parent
+    // has left, so it stops at the first boundary at or over 30; the parent then stops. Bound: total <= cap + one parent call (10)
+    // + one child call (10) = 50. Without the shrinking cap the child spends 60 and the total is 70.
+    let (pool, store) = (SpendPool::new(), Shared::default());
+    let s = store.clone();
+    let sub = tool_with(&pool, move |_| Some(recipe(long_child(5), &s)));
+    let parent_model = Mock(MockCompletionModel::from_stream_turns([
+        vec![E::tool_call("a1", "agent_run", args("t", "r")), ten()],
+        vec![E::text("done"), ten()],
+    ]));
+    let mut d = Driver::new(
+        "parent",
+        parent_model,
+        sub,
+        Shared::default(),
+        RunConfig::new(),
+    );
+    d.set_budget(PooledCap::capped(30, pool.clone()), Spent::default());
+    let mut run = d.open("go", 8).unwrap();
+    assert_eq!(d.drive(&mut run).await.unwrap(), End::Stopped);
+    let total = d.spent().unwrap().total().unwrap() + pool.spent().unwrap().total().unwrap();
+    assert!(total <= 30 + 10 + 10, "total {total}");
+    // The child itself stopped at its (shrunk) cap of 30: three model calls.
+    assert_eq!(pool.spent().unwrap().total(), Some(30));
+}

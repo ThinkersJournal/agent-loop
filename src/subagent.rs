@@ -7,8 +7,9 @@
 //! `<parent session>/<tool call id>`, so a restarted parent that issues the same call builds the child over the same store and
 //! [`Driver::open`] resumes its saved run.
 //!
-//! **Tokens.** The child runs under a [`PooledCap`] over the recipe's own [`SpendPool`] (for its own sub-agents) with the recipe's cap (no cap
-//! when `token_cap` is `None`, but the spend is still counted). When it ends, its total is added once to the pool given to
+//! **Tokens.** The child runs under a [`PooledCap`] over the recipe's own [`SpendPool`] (for its own sub-agents). Its cap is the recipe's `token_cap`,
+//! or what the parent has left ([`SpendPool::remaining`], from the parent's [`PooledCap::capped`]) if that is less; a parent with nothing left
+//! declines the call without starting the child. With no cap anywhere the spend is still counted. When it ends, its total is added once to the pool given to
 //! [`SubAgentTool::new`]; a parent whose budget is a [`PooledCap`] over that pool counts it at its next model-call boundary.
 
 use std::marker::PhantomData;
@@ -145,6 +146,18 @@ where
         ) else {
             return ToolOutcome::error("agent_run needs a string `task` and a string `role`");
         };
+        // What the parent has left (its cap minus what it spent at its last boundary minus what its children spent), if its pool was told a cap.
+        let left = match self.pool.remaining() {
+            Ok(left) => left,
+            Err(e) => {
+                return ToolOutcome::error(format!("the sub-agent was not started: {e}"));
+            }
+        };
+        if left == Some(0) {
+            return ToolOutcome::error(
+                "the sub-agent was not started: the parent has no tokens left under its cap",
+            );
+        }
         let child_session = format!("{}/{id}", self.parent_session);
         let Some(recipe) = (self.recipes)(role, &child_session) else {
             return ToolOutcome::error(format!("unknown role {role}"));
@@ -162,10 +175,16 @@ where
         let stopped = Arc::new(Mutex::new(None));
         let mut driver = Driver::new(child_session, model, tools, store, config);
         driver.set_hook(Capture(stopped.clone()));
-        driver.set_budget(
-            PooledCap::new(TokenCap::new(token_cap.unwrap_or(u64::MAX)), pool.clone()),
-            Spent::default(),
-        );
+        // The child's cap: its recipe's, or what the parent has left if that is less. Told to the child's pool so its own sub-agents are sized the same way.
+        let cap = match (token_cap, left) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let policy = match cap {
+            Some(cap) => PooledCap::capped(cap, pool.clone()),
+            None => PooledCap::new(TokenCap::new(u64::MAX), pool.clone()),
+        };
+        driver.set_budget(policy, Spent::default());
         let result = match driver.open(task, max_turns) {
             Ok(mut run) => driver.drive(&mut run).await,
             Err(e) => Err(e),
