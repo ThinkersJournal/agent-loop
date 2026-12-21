@@ -5,9 +5,9 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use agent_loop::{
-    AntSpawnSession, ApplyError, Approver, ChangeSet, Decision, Kind, Lines, MemoryLedger, Reason,
-    StagedFile, WorkspaceMode, WriteBack, WritePolicy, change_set_from_staged, staged_set_hash,
-    write_back_staged,
+    AntSpawnSession, ApplyError, Approver, ChangeSet, Decision, Kind, Ledger, LedgerError,
+    LedgerLine, Lines, MemoryLedger, Reason, StagedFile, WorkspaceMode, WriteBack, WritePolicy,
+    change_set_from_staged, staged_set_hash, write_back_staged,
 };
 use serde_json::Value;
 
@@ -409,4 +409,75 @@ fn change_set_from_staged_marks_holds_and_shows_a_refused_only_path() {
     assert!(cs.changes.iter().all(|c| c.base.is_none()));
     let paths: Vec<&str> = cs.changes.iter().map(|c| c.path.as_str()).collect();
     assert_eq!(paths, ["gone.txt", "huge.bin", "src/a.rs"], "path order");
+}
+
+/// A ledger that writes the first `from` lines and fails every one after (`from` 0: it fails at once).
+struct FailFrom {
+    from: usize,
+    seen: usize,
+    lines: Vec<LedgerLine>,
+}
+impl FailFrom {
+    fn new(from: usize) -> Self {
+        Self {
+            from,
+            seen: 0,
+            lines: vec![],
+        }
+    }
+}
+impl Ledger for FailFrom {
+    fn record(&mut self, line: LedgerLine) -> Result<(), LedgerError> {
+        let n = self.seen;
+        self.seen += 1;
+        if n >= self.from {
+            return Err(LedgerError("disk full".into()));
+        }
+        self.lines.push(line);
+        Ok(())
+    }
+}
+
+fn one_add_session() -> AntSpawnSession<Fake> {
+    session(
+        &[
+            changes_reply(&file("src/new.rs"), "", "", ""),
+            applied_reply(r#""src/new.rs""#, "", ""),
+        ],
+        WorkspaceMode::CopyBack,
+    )
+}
+
+#[test]
+fn a_ledger_that_cannot_write_the_approved_line_means_apply_is_never_sent() {
+    let mut s = one_add_session();
+    let mut who = Who::new(approve(&[]));
+    let out = write_back_staged(&mut s, WritePolicy::Ask, &mut who, &mut FailFrom::new(0));
+    assert!(matches!(out, WriteBack::Refused(_)), "{out:?}");
+    let ops: Vec<String> = sent(&s)
+        .iter()
+        .map(|v| v["op"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(ops, ["changes"], "the session was never told to apply");
+}
+
+#[test]
+fn a_ledger_that_works_lets_apply_be_sent_after_the_approved_line() {
+    // The control for the test above.
+    let mut s = one_add_session();
+    let mut who = Who::new(approve(&[]));
+    let mut ledger = FailFrom::new(usize::MAX);
+    let out = write_back_staged(&mut s, WritePolicy::Ask, &mut who, &mut ledger);
+    assert!(matches!(out, WriteBack::Applied { .. }), "{out:?}");
+    assert_eq!(ledger.lines[0].outcome, "approved");
+    assert_eq!(sent(&s)[1]["op"], "apply");
+}
+
+#[test]
+fn a_line_that_fails_after_apply_does_not_undo_it() {
+    let mut s = one_add_session();
+    let mut who = Who::new(approve(&[]));
+    let out = write_back_staged(&mut s, WritePolicy::Ask, &mut who, &mut FailFrom::new(1));
+    assert!(matches!(out, WriteBack::Applied { .. }), "{out:?}");
+    assert_eq!(sent(&s)[1]["op"], "apply");
 }

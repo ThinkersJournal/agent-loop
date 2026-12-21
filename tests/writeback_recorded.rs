@@ -5,9 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use agent_loop::{
-    Approver, ChangeSet, Decision, Manifest, MemoryBlobs, MemoryLedger, MemoryRecords, RealTree,
-    Records, RecordsError, Recovery, WorkCopy, WorkspaceMode, WorkspaceRecord, WriteBack,
-    WritePolicy, check_resume, diff, recover_unfinished, write_back_recorded,
+    Approver, ChangeSet, Decision, Ledger, LedgerError, LedgerLine, Manifest, MemoryBlobs,
+    MemoryLedger, MemoryRecords, RealTree, Records, RecordsError, Recovery, WorkCopy,
+    WorkspaceMode, WorkspaceRecord, WriteBack, WritePolicy, check_resume, diff, recover_unfinished,
+    write_back_recorded,
 };
 
 const M: WorkspaceMode = WorkspaceMode::CopyBack;
@@ -461,4 +462,84 @@ fn check_resume_reports_damaged_missing_and_unreadable_records() {
         all.contains("damaged") && all.contains("format this version cannot read"),
         "{all}"
     );
+}
+
+/// A ledger that writes the first `from` lines and fails every one after (`from` 0: it fails at once).
+struct FailFrom {
+    from: usize,
+    seen: usize,
+    lines: Vec<LedgerLine>,
+}
+impl FailFrom {
+    fn new(from: usize) -> Self {
+        Self {
+            from,
+            seen: 0,
+            lines: vec![],
+        }
+    }
+}
+impl Ledger for FailFrom {
+    fn record(&mut self, line: LedgerLine) -> Result<(), LedgerError> {
+        let n = self.seen;
+        self.seen += 1;
+        if n >= self.from {
+            return Err(LedgerError("disk full".into()));
+        }
+        self.lines.push(line);
+        Ok(())
+    }
+}
+
+fn recorded_with(
+    ledger: &mut impl Ledger,
+    records: &dyn Records,
+) -> (agent_loop::Recorded, Tree, Tree) {
+    let base = Tree::of(&[("a.rs", "1")]);
+    let work = Tree::of(&[("a.rs", "2")]);
+    let mut real = base.clone();
+    let out = write_back_recorded(
+        records,
+        "s",
+        M,
+        WritePolicy::Ask,
+        &base.manifest(),
+        &work.manifest(),
+        &work,
+        &mut real,
+        &mut Yes,
+        ledger,
+    );
+    (out, base, real)
+}
+
+#[test]
+fn a_ledger_that_cannot_write_the_approved_line_leaves_no_intent_and_no_change() {
+    let records = MemoryRecords::new(MemoryBlobs::new());
+    let (out, base, real) = recorded_with(&mut FailFrom::new(0), &records);
+    assert!(matches!(out.outcome, WriteBack::Refused(_)), "{out:?}");
+    assert_eq!(out.ledger_error.as_deref(), Some("ledger: disk full"));
+    assert_eq!(real.manifest(), base.manifest(), "nothing was written");
+    // No intent was appended, so a resumed session finds nothing unfinished; the refusal is closed with a `done`.
+    assert_eq!(kinds(&records), ["writeback.done"]);
+    assert_eq!(outcomes(&records), ["ledger-failed"]);
+    assert_eq!(records.resume_facts("s").unwrap().unfinished, None);
+}
+
+#[test]
+fn a_line_that_fails_after_the_apply_is_reported_and_the_apply_stands() {
+    let records = MemoryRecords::new(MemoryBlobs::new());
+    let (out, _base, real) = recorded_with(&mut FailFrom::new(1), &records);
+    assert!(matches!(out.outcome, WriteBack::Applied { .. }), "{out:?}");
+    assert_eq!(out.ledger_error.as_deref(), Some("ledger: disk full"));
+    assert_eq!(real.0["a.rs"], b"2");
+    assert_eq!(kinds(&records), ["writeback.intent", "writeback.done"]);
+}
+
+#[test]
+fn a_ledger_that_works_reports_no_error() {
+    let records = MemoryRecords::new(MemoryBlobs::new());
+    let (out, _base, _real) = recorded_with(&mut MemoryLedger::default(), &records);
+    assert!(matches!(out.outcome, WriteBack::Applied { .. }), "{out:?}");
+    assert_eq!(out.ledger_error, None);
 }
