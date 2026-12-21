@@ -31,12 +31,16 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
+      # antspawn is a public repository: the job's default token reads it, and nothing here needs a stored credential.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: ThinkersJournal/antspawn
           ref: ${{ env.SPAWN_COMMIT }}
           path: antspawn
+          persist-credentials: false
 
       - name: Toolchain visible to this account (fails loudly)
         shell: powershell
