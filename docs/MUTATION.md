@@ -260,3 +260,20 @@ Six hand-made single-site mutants on the branch `sub-agents`, each restored from
 | the role is ignored (always `"r"`) | `an_unknown_role_a_wrong_tool_and_missing_arguments_are_errors_and_no_child_runs` |
 
 The first mutant did not apply on its first run (Git Bash rewrote the `/{id}` anchor into a path and the script's own assertion stopped it); it was re-run with `MSYS_NO_PATHCONV=1`, and the diff showed one changed line before the test ran.
+
+## `subagent.rs` and `budget.rs`: a child's cap is what the parent has left (2026-12-21, by hand, not a cargo-mutants run)
+
+Eight hand-made single-site mutants on the branch `sub-agents` (`cargo test --test subagent --test spend_pool --lib`; with the real code: 17 unit, 12 `spend_pool` and 11 `subagent` tests pass, 0 fail), each restored from a backup after its run. The mutated file's diff size is printed before each run (every one changed 1 to 2 lines).
+
+| Mutant | Failing tests |
+|---|---|
+| a child's cap ignores what the parent has left (the recipe's cap only) | `a_childs_cap_shrinks_to_what_the_parent_has_left`, `the_parents_total_stays_within_its_cap_plus_one_parent_call_plus_one_child_call` |
+| `max` instead of `min` of the recipe's cap and what is left | `a_childs_cap_shrinks_...`, `a_recipe_cap_below_what_the_parent_has_left_still_applies` |
+| a parent with nothing left is not declined | `a_parent_with_nothing_left_declines_the_child_without_starting_it` |
+| `remaining` wraps below zero | `a_pool_that_knows_the_cap_says_what_is_left_and_never_goes_below_zero` and the decline test |
+| `remaining` leaves out what the pool holds | `a_pool_that_knows_the_cap_...` |
+| `PooledCap` does not publish the run's own spend | `a_pool_that_knows_the_cap_...`, the decline test, `a_childs_cap_shrinks_...` |
+| an `async fn` with an `.await` in `src/budget.rs` | `the_file_that_holds_the_pools_lock_has_no_await_so_it_is_never_held_across_one` |
+| the pool's lock moved to `src/moved.rs` as `Mutex<crate::Spent>` with an `.await` | the same test |
+
+The await scan first matched any file with `Mutex` and `Spent` in its code, which also matched `src/subagent.rs` (its own mutex, and `async fn call`), so it failed on the real code; it now looks for a line that puts `Mutex<` around `Spent` or `PoolState`.

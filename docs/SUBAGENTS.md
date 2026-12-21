@@ -72,9 +72,11 @@ What remains is the same set being sent twice in one record session. S2 closes t
 
 * **Turns.** The child's turn limit is set by its recipe (the argument of its own `open`), never by the model. A recipe's limit is the most the
   child gets. The parent's remaining turns are not exposed by `Driver` today and are not inherited; the host sizes recipes.
-* **Tokens.** The child's cap is its recipe's `token_cap` (`Recipe::token_cap`; `None` is no cap, and the spend is still counted); the model cannot set it. A
-  tool does not see the parent's running spend, so a child is not capped by what the parent has left: it can spend up to its own cap, and the parent's cap stops the
-  parent at its next model-call boundary. A host that wants a child bounded by the parent's remaining budget sizes the recipe's cap to it. After the child ends,
+* **Tokens.** The child's cap is the smaller of its recipe's `token_cap` and what the parent has left (`SpendPool::remaining`: the parent's cap, minus its own
+  spend at its last model-call boundary, minus what its earlier children spent). The parent's `PooledCap::capped(cap, pool)` tells the pool the cap and publishes
+  its own spend at every check, so the tool reads both from the pool and the `Driver` is unchanged. The figure is **stale by at most one boundary**: the model call
+  that issued the tool call is not in it. A parent with nothing left (zero, never below) declines the call as an error without building the child. The model cannot
+  set the cap. A child's own pool gets the same treatment, so its sub-agents are sized to what it has left. After the child ends,
   **the child's `Spent` is added to the parent's pool**, so
   the parent's cap counts what its children spent. A tool cannot call a method on the driver that is running it (`ToolHost::call` has no
   access to it), so this is a shared `SpendPool` instead: the host clones one pool into the `SubAgentTool` and into a `PooledCap` that wraps the parent's
@@ -85,6 +87,10 @@ What remains is the same set being sent twice in one record session. S2 closes t
   `spent` return `PoolPoisoned` and `PooledCap` stops the run. The lock is held only inside non-`async` methods, never across an `.await`.
   **Nesting:** a sub-agent that starts its own sub-agents gets a pool of its own; when it ends, its total (its own spend plus its pool) is added once
   to its parent's pool. Each level's cap therefore counts that level and everything below it, not its siblings or its parents.
+* **The worst case, in numbers (sub-agents run one after another in version 1).** With `PooledCap::capped`, a child stops at the first boundary at or over what the
+  parent had left, so the parent's total is at most **its cap + one parent model call + one child model call (and that call's tools)**. Example, `tests/subagent.rs`: cap 30,
+  every model call 10 tokens, a child able to spend 60: the child stops at 30, the parent's total is 40, the bound is 50. With `PooledCap::new` (the pool was not told a cap)
+  a child is bounded only by its recipe's cap, so the parent's total is at most **its cap + one boundary + the sum of the children's recipe caps**.
 * **Unreported usage fails closed.** A child that ends with `StopReason::UsageUnreported` (a provider that reports no usage under a cap)
   returns an error outcome to the parent; the parent's budget does not treat the child's spend as zero.
 * A child's budget stop returns an error outcome naming the reason; the parent decides what to do with it. It does not stop the parent.
