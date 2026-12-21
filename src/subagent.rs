@@ -13,6 +13,7 @@
 //! [`SubAgentTool::new`]; a parent whose budget is a [`PooledCap`] over that pool counts it at its next model-call boundary.
 
 use std::marker::PhantomData;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::budget::{PooledCap, SpendPool, Spent, TokenCap};
@@ -21,6 +22,7 @@ use crate::hook::{Hook, StopReason};
 use crate::run::RunConfig;
 use crate::store::SessionStore;
 use crate::tooldef::ToolDef;
+use crate::writeback::{Ledger, LedgerError, LedgerLine};
 
 /// The name of the one tool.
 pub const SUBAGENT_TOOL: &str = "agent_run";
@@ -39,6 +41,9 @@ pub struct Recipe<M, T, S> {
     pub token_cap: Option<u64>,
     /// The pool the child's own tools add to (a sub-agent of this child shares it). A new pool by default.
     pub pool: SpendPool,
+    /// The counter the child's write-back tool's ledger feeds (wrap that ledger in a [`CountingLedger`] over the same counter). When the child ends and the counter
+    /// went up, the parent's outcome is an error: a person declined the child's write-back. `None`: declines are not looked for.
+    pub declines: Option<DeclineCounter>,
 }
 
 impl<M, T, S> Recipe<M, T, S> {
@@ -51,7 +56,48 @@ impl<M, T, S> Recipe<M, T, S> {
             max_turns,
             token_cap: None,
             pool: SpendPool::new(),
+            declines: None,
         }
+    }
+}
+
+/// How many write-backs were declined or refused, counted from ledger lines by a [`CountingLedger`]. Clones share one count.
+#[derive(Clone, Debug, Default)]
+pub struct DeclineCounter(Arc<AtomicUsize>);
+
+impl DeclineCounter {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Declines counted so far.
+    pub fn count(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// A [`Ledger`] that passes every line to `inner` and counts the ones that say a write-back did not happen because a person said no or the policy
+/// does not allow it (outcomes `denied`, `policy-deny`, `not-copy-back`) in a [`DeclineCounter`].
+pub struct CountingLedger<G> {
+    inner: G,
+    counter: DeclineCounter,
+}
+
+impl<G> CountingLedger<G> {
+    pub fn new(inner: G, counter: DeclineCounter) -> Self {
+        Self { inner, counter }
+    }
+}
+
+impl<G: Ledger> Ledger for CountingLedger<G> {
+    fn record(&mut self, line: LedgerLine) -> Result<(), LedgerError> {
+        if matches!(
+            line.outcome.as_str(),
+            "denied" | "policy-deny" | "not-copy-back"
+        ) {
+            self.counter.0.fetch_add(1, Ordering::SeqCst);
+        }
+        self.inner.record(line)
     }
 }
 
@@ -170,7 +216,9 @@ where
             max_turns,
             token_cap,
             pool,
+            declines,
         } = recipe;
+        let declined_before = declines.as_ref().map_or(0, DeclineCounter::count);
 
         let stopped = Arc::new(Mutex::new(None));
         let mut driver = Driver::new(child_session, model, tools, store, config);
@@ -198,7 +246,16 @@ where
         }
 
         match result {
-            Ok(End::Done(text)) => ToolOutcome::ok(text),
+            Ok(End::Done(text)) => {
+                let declined = declines.as_ref().map_or(0, DeclineCounter::count) > declined_before;
+                if declined {
+                    ToolOutcome::error(format!(
+                        "the sub-agent's write-back was declined and the real project is untouched; its answer: {text}"
+                    ))
+                } else {
+                    ToolOutcome::ok(text)
+                }
+            }
             Ok(End::Stopped) => {
                 let why = stop_text(stopped.lock().unwrap_or_else(|e| e.into_inner()).take());
                 ToolOutcome::error(format!("the sub-agent stopped before it finished: {why}"))

@@ -156,7 +156,7 @@ pub use stagedwriteback::{
     StagedWriteBackTool, change_set_from_staged, write_back_staged, write_back_staged_recorded,
 };
 pub use store::{MemoryStore, SessionStore, StoreError};
-pub use subagent::{Recipe, SUBAGENT_TOOL, SubAgentTool};
+pub use subagent::{CountingLedger, DeclineCounter, Recipe, SUBAGENT_TOOL, SubAgentTool};
 pub use tooldef::{Capabilities, ToolDef};
 pub use workspace::{
     ApprovalStore, MemoryApprovals, PolicyError, Sandbox, SandboxError, Selection, Why, Workspace,
