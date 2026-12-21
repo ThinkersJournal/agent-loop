@@ -216,17 +216,40 @@ async fn an_approved_write_back_is_an_ordinary_answer_and_the_tree_changes() {
     assert_eq!(w.counter.count(), 0);
 }
 
-#[tokio::test]
-async fn a_policy_that_refuses_write_back_counts_as_a_decline_too() {
-    let w = World::new();
-    let r = std::cell::RefCell::new(Some(w.recipe(yes(), WritePolicy::Deny, true)));
-    let mut t = SubAgentTool::new("p", SpendPool::new(), move |_: &str, _: &str| {
-        r.borrow_mut().take()
-    });
-    let out = call(&mut t, "c1").await;
-    assert!(out.is_error, "{}", out.text);
-    assert!(out.text.contains("declined"), "{}", out.text);
-    assert_eq!(w.asked.load(Ordering::SeqCst), 0, "nobody was asked");
+#[test]
+fn the_counting_ledger_counts_a_person_saying_no_and_a_policy_refusing_and_forwards_every_line() {
+    // A write-back the policy refuses is never offered to a model through a driver (the tool is hidden), so this reaches the ledger by hand.
+    let (lines, counter) = (Lines::default(), DeclineCounter::new());
+    let mut ledger = CountingLedger::new(lines.clone(), counter.clone());
+    let line = |outcome: &str| LedgerLine {
+        event: "writeback.set".into(),
+        set_hash: "h".into(),
+        path: None,
+        outcome: outcome.into(),
+    };
+    for outcome in [
+        "approved",
+        "applied",
+        "empty",
+        "failed:x",
+        "ledger-failed",
+        "record-failed",
+    ] {
+        ledger.record(line(outcome)).unwrap();
+    }
+    assert_eq!(counter.count(), 0, "none of these is a decline");
+    for (n, outcome) in ["denied", "policy-deny", "not-copy-back"]
+        .into_iter()
+        .enumerate()
+    {
+        ledger.record(line(outcome)).unwrap();
+        assert_eq!(counter.count(), n + 1, "{outcome}");
+    }
+    assert_eq!(
+        lines.0.lock().unwrap().len(),
+        9,
+        "every line reached the host's ledger"
+    );
 }
 
 #[tokio::test]
