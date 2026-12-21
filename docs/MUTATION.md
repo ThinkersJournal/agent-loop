@@ -245,3 +245,18 @@ Six hand-made mutants on the branch `sub-agents`, each restored from a backup af
 | an `async fn` with an `.await` in `src/budget.rs` | `the_file_that_holds_the_pools_lock_has_no_await_so_it_is_never_held_across_one` |
 
 With the real code all 9 integration tests and both unit tests pass. The source scan in the last row is a blunt check; `#![deny(clippy::await_holding_lock)]` at the top of the module is the guard.
+
+## `subagent.rs`: `SubAgentTool` (2026-12-21, by hand, not a cargo-mutants run)
+
+Six hand-made single-site mutants on the branch `sub-agents`, each restored from a backup after its run (`cargo test --test subagent`, 7 tests; all 7 pass with the real code). A whole-file `cargo mutants` run on `src/subagent.rs` has not been done.
+
+| Mutant | Failing tests |
+|---|---|
+| the child's session id is the call id alone (no parent prefix) | `the_childs_answer_is_the_tool_outcome_and_its_session_is_parent_slash_call_id` |
+| the child's spend is added to the pool twice | 4 tests (the pool-once, cap, resume and parent-cap tests) |
+| a stopped child's spend is not added | `a_child_at_its_own_cap_...` and `a_repeated_call_over_the_same_session_resumes_the_saved_child` |
+| a stopped child returns an ok outcome | `a_child_whose_provider_reports_no_usage_...`, `a_child_at_its_own_cap_...`, the resume test |
+| the model's `token_cap` argument sets the cap | `a_child_at_its_own_cap_...` (it sends `token_cap`, `max_turns` and `model` the tool must not read) |
+| the role is ignored (always `"r"`) | `an_unknown_role_a_wrong_tool_and_missing_arguments_are_errors_and_no_child_runs` |
+
+The first mutant did not apply on its first run (Git Bash rewrote the `/{id}` anchor into a path and the script's own assertion stopped it); it was re-run with `MSYS_NO_PATHCONV=1`, and the diff showed one changed line before the test ran.

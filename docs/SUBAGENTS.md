@@ -72,8 +72,10 @@ What remains is the same set being sent twice in one record session. S2 closes t
 
 * **Turns.** The child's turn limit is set by its recipe (the argument of its own `open`), never by the model. A recipe's limit is the most the
   child gets. The parent's remaining turns are not exposed by `Driver` today and are not inherited; the host sizes recipes.
-* **Tokens.** The host sets the child's cap as `min(recipe cap, parent cap minus the parent's running spend)`, read through `Driver::spent()`
-  at the moment of the call, and installs it with `set_budget`. After the child ends, **the child's `Spent` is added to the parent's**, so
+* **Tokens.** The child's cap is its recipe's `token_cap` (`Recipe::token_cap`; `None` is no cap, and the spend is still counted); the model cannot set it. A
+  tool does not see the parent's running spend, so a child is not capped by what the parent has left: it can spend up to its own cap, and the parent's cap stops the
+  parent at its next model-call boundary. A host that wants a child bounded by the parent's remaining budget sizes the recipe's cap to it. After the child ends,
+  **the child's `Spent` is added to the parent's pool**, so
   the parent's cap counts what its children spent. A tool cannot call a method on the driver that is running it (`ToolHost::call` has no
   access to it), so this is a shared `SpendPool` instead: the host clones one pool into the `SubAgentTool` and into a `PooledCap` that wraps the parent's
   policy (`Driver::set_budget(PooledCap::new(TokenCap::new(n), pool), Spent::default())`); the tool adds the child's `Spent` to the pool and the cap
