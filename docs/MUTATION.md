@@ -301,3 +301,16 @@ Two hand-made single-site mutants on the branch `sub-agents` (`cargo test --all-
 |---|---|
 | `>` for `>=` in the depth check | 4 of the 5 tests fail; the top-level test passes |
 | the check disabled (`false &&`) | the same 4 fail; the top-level test passes |
+
+## `LedgerLine::agent` and `AgentLedger` (2026-12-23, by hand, not a cargo-mutants run)
+
+Four hand-made single-line mutants on the branch `sub-agents` (`cargo test --all-features --test ledger_agent`; real code: 6 tests pass; the whole suite at the same tree: 39 test binaries, 39 result lines, 0 failed, exit 0), each restored from a backup; the diff size printed before each was 1 insertion and 1 deletion.
+
+| Mutant | Result |
+|---|---|
+| the ledger always overwrites the agent (`if true`) | `a_line_that_already_names_an_agent_keeps_it` fails |
+| the ledger never stamps | 2 fail: the stamping test and the two-agents test |
+| a `None` agent is written as `"agent":null` (`skip_serializing_if` removed) | `a_line_with_no_agent_serialises_without_the_key_...` fails |
+| `#[serde(default)]` removed from the field | **0 fail, 6 pass** |
+
+The last one is not a test gap in my reading, not a proof: serde's derive reads a missing `Option` field as `None` without `#[serde(default)]`, so removing it changes nothing a line can show; the test of an old line without the key passes under it and under the real code.
