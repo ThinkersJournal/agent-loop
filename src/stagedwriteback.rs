@@ -27,7 +27,7 @@ use crate::driver::{ToolHost, ToolOutcome};
 use crate::records::{Records, WorkspaceRecord};
 use crate::workspace::WorkspaceMode;
 use crate::writeback::{
-    Approver, Decision, Ledger, LedgerLine, Recorded, TOOL_NAME, WriteBack, WritePolicy,
+    Approver, Audit, Decision, Ledger, LedgerLine, Recorded, TOOL_NAME, WriteBack, WritePolicy,
     tool_definitions,
 };
 
@@ -133,6 +133,19 @@ fn run_staged<L: Lines>(
     ledger: &mut impl Ledger,
     rec: Option<(&dyn Records, &str)>,
 ) -> Recorded {
+    let mut audit = Audit::new(ledger);
+    let mut out = run_staged_inner(session, policy, approver, &mut audit, rec);
+    out.ledger_error = audit.first_error;
+    out
+}
+
+fn run_staged_inner<L: Lines>(
+    session: &mut AntSpawnSession<L>,
+    policy: WritePolicy,
+    approver: &mut impl Approver,
+    audit: &mut Audit<'_, impl Ledger>,
+    rec: Option<(&dyn Records, &str)>,
+) -> Recorded {
     let line = |event: &str, set_hash: &str, path: Option<&str>, outcome: String| LedgerLine {
         event: event.into(),
         set_hash: set_hash.into(),
@@ -151,6 +164,7 @@ fn run_staged<L: Lines>(
     let finish =
         |out: WriteBack, set_hash: &str, outcome: String, approved: Vec<String>| Recorded {
             outcome: out,
+            ledger_error: None,
             record_error: record(WorkspaceRecord::Done {
                 set_hash: set_hash.into(),
                 outcome,
@@ -158,7 +172,7 @@ fn run_staged<L: Lines>(
             }),
         };
     if session.mode() != WorkspaceMode::CopyBack {
-        ledger.record(line("writeback.refused", "-", None, "not-copy-back".into()));
+        audit.put(line("writeback.refused", "-", None, "not-copy-back".into()));
         return finish(
             WriteBack::Refused("write-back exists only in copy-back mode"),
             "-",
@@ -167,7 +181,7 @@ fn run_staged<L: Lines>(
         );
     }
     if policy == WritePolicy::Deny {
-        ledger.record(line("writeback.refused", "-", None, "policy-deny".into()));
+        audit.put(line("writeback.refused", "-", None, "policy-deny".into()));
         return finish(
             WriteBack::Refused("policy denies write-back"),
             "-",
@@ -180,7 +194,7 @@ fn run_staged<L: Lines>(
         Err(e) => {
             let error = session_error(e);
             let word = format!("failed:{error}");
-            ledger.record(line("writeback.set", "-", None, word.clone()));
+            audit.put(line("writeback.set", "-", None, word.clone()));
             return finish(
                 WriteBack::Failed {
                     set_hash: "-".into(),
@@ -195,13 +209,13 @@ fn run_staged<L: Lines>(
     let set = change_set_from_staged(&staged);
     let set_hash = staged.set_hash.clone();
     if set.is_empty() {
-        ledger.record(line("writeback.set", &set_hash, None, "empty".into()));
+        audit.put(line("writeback.set", &set_hash, None, "empty".into()));
         return finish(WriteBack::Empty, &set_hash, "empty".into(), vec![]);
     }
     if !set.refused.is_empty() {
         let error = ApplyError::Refused(set.refused.clone());
         let word = format!("failed:{error}");
-        ledger.record(line("writeback.set", &set_hash, None, word.clone()));
+        audit.put(line("writeback.set", &set_hash, None, word.clone()));
         return finish(
             WriteBack::Failed {
                 set_hash: set_hash.clone(),
@@ -214,7 +228,7 @@ fn run_staged<L: Lines>(
     }
     let approved = match approver.ask(&set, &set_hash) {
         Decision::Deny => {
-            ledger.record(line("writeback.set", &set_hash, None, "denied".into()));
+            audit.put(line("writeback.set", &set_hash, None, "denied".into()));
             return finish(
                 WriteBack::Denied {
                     set_hash: set_hash.clone(),
@@ -235,7 +249,7 @@ fn run_staged<L: Lines>(
     if !unapproved.is_empty() {
         let error = ApplyError::Unapproved(unapproved);
         let word = format!("failed:{error}");
-        ledger.record(line("writeback.set", &set_hash, None, word.clone()));
+        audit.put(line("writeback.set", &set_hash, None, word.clone()));
         return finish(
             WriteBack::Failed {
                 set_hash: set_hash.clone(),
@@ -246,6 +260,19 @@ fn run_staged<L: Lines>(
             vec![],
         );
     }
+    // Fail closed: the `approved` line is written before the intent and before `apply` is sent; if it cannot be written, nothing
+    // is applied (and no intent is left unfinished).
+    if audit
+        .gate(line("writeback.set", &set_hash, None, "approved".into()))
+        .is_err()
+    {
+        return finish(
+            WriteBack::Refused("the audit line could not be written; nothing was written"),
+            &set_hash,
+            "ledger-failed".into(),
+            vec![],
+        );
+    }
     // Fail closed: the intent is durable before `apply` is sent.
     if rec.is_some() {
         let intent = WorkspaceRecord::Intent {
@@ -253,7 +280,7 @@ fn run_staged<L: Lines>(
             paths: set.changes.iter().map(|c| c.path.clone()).collect(),
         };
         if let Some(e) = record(intent) {
-            ledger.record(line(
+            audit.put(line(
                 "writeback.refused",
                 &set_hash,
                 None,
@@ -264,6 +291,7 @@ fn run_staged<L: Lines>(
                     "the intent could not be recorded; nothing was written",
                 ),
                 record_error: Some(e),
+                ledger_error: None,
             };
         }
     }
@@ -286,7 +314,7 @@ fn run_staged<L: Lines>(
         Err(e) => {
             let error = session_error(e);
             let word = format!("failed:{error}");
-            ledger.record(line("writeback.set", &set_hash, None, word.clone()));
+            audit.put(line("writeback.set", &set_hash, None, word.clone()));
             finish(
                 WriteBack::Failed {
                     set_hash: set_hash.clone(),
@@ -299,14 +327,14 @@ fn run_staged<L: Lines>(
         }
         Ok(applied) if applied.written() => {
             for c in set.needing_approval() {
-                ledger.record(line(
+                audit.put(line(
                     "writeback.path",
                     &set_hash,
                     Some(&c.path),
                     "approved".into(),
                 ));
             }
-            ledger.record(line("writeback.set", &set_hash, None, "applied".into()));
+            audit.put(line("writeback.set", &set_hash, None, "applied".into()));
             finish(
                 WriteBack::Applied {
                     set_hash: set_hash.clone(),
@@ -334,7 +362,7 @@ fn run_staged<L: Lines>(
                 ApplyError::Refused(applied.refused.into_iter().map(|w| w.path).collect())
             };
             let word = format!("failed:{error}");
-            ledger.record(line("writeback.set", &set_hash, None, word.clone()));
+            audit.put(line("writeback.set", &set_hash, None, word.clone()));
             finish(
                 WriteBack::Failed {
                     set_hash: set_hash.clone(),
@@ -442,15 +470,13 @@ impl<L: Lines, A: Approver, G: Ledger> ToolHost for StagedWriteBackTool<L, A, G>
                 &mut self.approver,
                 &mut self.ledger,
             ),
-            None => Recorded {
-                outcome: write_back_staged(
-                    &mut self.session,
-                    self.policy,
-                    &mut self.approver,
-                    &mut self.ledger,
-                ),
-                record_error: None,
-            },
+            None => run_staged(
+                &mut self.session,
+                self.policy,
+                &mut self.approver,
+                &mut self.ledger,
+                None,
+            ),
         };
         let (is_error, mut text) = match &rec.outcome {
             WriteBack::Empty => (false, "nothing to write back".to_string()),
@@ -459,6 +485,11 @@ impl<L: Lines, A: Approver, G: Ledger> ToolHost for StagedWriteBackTool<L, A, G>
             WriteBack::Applied { paths, .. } => (false, format!("written: {}", paths.join(", "))),
             WriteBack::Failed { error, .. } => (true, error.to_string()),
         };
+        if let Some(e) = &rec.ledger_error {
+            text.push_str(&format!(
+                "\nWARNING: an audit line could not be written ({e}); tell the person"
+            ));
+        }
         if let Some(e) = &rec.record_error {
             text.push_str(&format!(
                 "

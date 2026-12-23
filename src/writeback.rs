@@ -44,19 +44,96 @@ pub enum WritePolicy {
 }
 
 /// One audit line.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LedgerLine {
     /// `writeback.set` for the whole set, `writeback.path` for one approved held path, `writeback.refused` for a call that was
     /// not allowed to ask.
     pub event: String,
     pub set_hash: String,
     pub path: Option<String>,
-    /// `applied`, `denied`, `empty`, `failed:<why>`, `policy-deny`, `not-copy-back`, `approved`.
+    /// `approved` (the person said yes: written before the real tree is touched), `applied`, `denied`, `empty`, `failed:<why>`,
+    /// `policy-deny`, `not-copy-back`, `ledger-failed`.
     pub outcome: String,
 }
 
+/// A ledger line that could not be written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerError(pub String);
+
+impl std::fmt::Display for LedgerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ledger: {}", self.0)
+    }
+}
+impl std::error::Error for LedgerError {}
+
+/// Where audit lines go. `record` says whether the line was written. A write-back writes its `approved` line **before** the real
+/// tree changes and refuses to apply when that line cannot be written: an audit trail that cannot stop the action it audits is
+/// not an audit trail. A line that cannot be written after the apply is reported (`Recorded::ledger_error`), never dropped.
 pub trait Ledger {
-    fn record(&mut self, line: LedgerLine);
+    fn record(&mut self, line: LedgerLine) -> Result<(), LedgerError>;
+}
+
+/// Wraps a [`Ledger`] for one write-back: keeps the first error of the lines whose failure cannot stop anything.
+pub(crate) struct Audit<'a, G> {
+    pub(crate) ledger: &'a mut G,
+    pub(crate) first_error: Option<String>,
+}
+
+impl<'a, G: Ledger> Audit<'a, G> {
+    pub(crate) fn new(ledger: &'a mut G) -> Self {
+        Self {
+            ledger,
+            first_error: None,
+        }
+    }
+    /// A line whose failure cannot undo anything (a refusal, a denial, a line after the apply): kept, reported later.
+    pub(crate) fn put(&mut self, line: LedgerLine) {
+        if let Err(e) = self.ledger.record(line) {
+            self.first_error.get_or_insert(e.to_string());
+        }
+    }
+    /// The line that must be written before the real tree changes. `Err` means do not apply.
+    pub(crate) fn gate(&mut self, line: LedgerLine) -> Result<(), String> {
+        match self.ledger.record(line) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let msg = e.to_string();
+                self.first_error.get_or_insert(msg.clone());
+                Err(msg)
+            }
+        }
+    }
+}
+
+/// A [`Ledger`] on a file: one JSON line per audit line, appended, and `sync_all` after every line, so a line that `record`
+/// answers `Ok` for has been handed to the disk (what the disk does with its own cache is the disk's). A line that cannot be
+/// written or synced is an error, and a write-back then refuses to apply.
+pub struct FsLedger {
+    file: std::fs::File,
+}
+
+impl FsLedger {
+    /// Open `path` for appending, creating it if absent. The parent directory must exist.
+    pub fn open(path: impl AsRef<std::path::Path>) -> std::io::Result<Self> {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        Ok(Self { file })
+    }
+}
+
+impl Ledger for FsLedger {
+    fn record(&mut self, line: LedgerLine) -> Result<(), LedgerError> {
+        use std::io::Write;
+        let mut text = serde_json::to_string(&line).map_err(|e| LedgerError(e.to_string()))?;
+        text.push('\n');
+        self.file
+            .write_all(text.as_bytes())
+            .and_then(|()| self.file.sync_all())
+            .map_err(|e| LedgerError(e.to_string()))
+    }
 }
 
 /// In-memory ledger, for tests.
@@ -65,8 +142,9 @@ pub struct MemoryLedger {
     pub lines: Vec<LedgerLine>,
 }
 impl Ledger for MemoryLedger {
-    fn record(&mut self, line: LedgerLine) {
+    fn record(&mut self, line: LedgerLine) -> Result<(), LedgerError> {
         self.lines.push(line);
+        Ok(())
     }
 }
 
@@ -124,6 +202,9 @@ pub struct Recorded {
     /// `done` could not, `outcome` is still what really happened (an apply that succeeded is still `Applied`), and a resumed
     /// session will see an unfinished intent.
     pub record_error: Option<String>,
+    /// A ledger line could not be written (the first such error). When the `approved` line could not, `outcome` is `Refused` and
+    /// nothing was written. When a line after the apply could not, `outcome` is still what really happened.
+    pub ledger_error: Option<String>,
 }
 
 /// [`write_back`] with the run record kept: a `writeback.intent` is appended **before** `apply` touches the real tree, and a
@@ -166,6 +247,34 @@ fn run(
     ledger: &mut impl Ledger,
     rec: Option<(&dyn Records, &str)>,
 ) -> Recorded {
+    let mut audit = Audit::new(ledger);
+    let mut out = run_inner(
+        mode,
+        policy,
+        base,
+        work_manifest,
+        work,
+        real,
+        approver,
+        &mut audit,
+        rec,
+    );
+    out.ledger_error = audit.first_error;
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_inner(
+    mode: WorkspaceMode,
+    policy: WritePolicy,
+    base: &Manifest,
+    work_manifest: &Manifest,
+    work: &impl WorkCopy,
+    real: &mut impl RealTree,
+    approver: &mut impl Approver,
+    audit: &mut Audit<'_, impl Ledger>,
+    rec: Option<(&dyn Records, &str)>,
+) -> Recorded {
     let line = |event: &str, set_hash: &str, path: Option<&str>, outcome: String| LedgerLine {
         event: event.into(),
         set_hash: set_hash.into(),
@@ -186,43 +295,60 @@ fn run(
         approved,
     };
     if mode != WorkspaceMode::CopyBack {
-        ledger.record(line("writeback.refused", "-", None, "not-copy-back".into()));
+        audit.put(line("writeback.refused", "-", None, "not-copy-back".into()));
         let record_error = record(done("-", "not-copy-back".into(), vec![]));
         return Recorded {
             outcome: WriteBack::Refused("write-back exists only in copy-back mode"),
             record_error,
+            ledger_error: None,
         };
     }
     if policy == WritePolicy::Deny {
-        ledger.record(line("writeback.refused", "-", None, "policy-deny".into()));
+        audit.put(line("writeback.refused", "-", None, "policy-deny".into()));
         let record_error = record(done("-", "policy-deny".into(), vec![]));
         return Recorded {
             outcome: WriteBack::Refused("policy denies write-back"),
             record_error,
+            ledger_error: None,
         };
     }
     let set = diff(base, work_manifest);
     let set_hash = set.hash();
     if set.is_empty() {
-        ledger.record(line("writeback.set", &set_hash, None, "empty".into()));
+        audit.put(line("writeback.set", &set_hash, None, "empty".into()));
         let record_error = record(done(&set_hash, "empty".into(), vec![]));
         return Recorded {
             outcome: WriteBack::Empty,
             record_error,
+            ledger_error: None,
         };
     }
     let approved = match approver.ask(&set, &set_hash) {
         Decision::Deny => {
-            ledger.record(line("writeback.set", &set_hash, None, "denied".into()));
+            audit.put(line("writeback.set", &set_hash, None, "denied".into()));
             let record_error = record(done(&set_hash, "denied".into(), vec![]));
             return Recorded {
                 outcome: WriteBack::Denied { set_hash },
                 record_error,
+                ledger_error: None,
             };
         }
         // Approving a path that is not held changes nothing: only held paths consult this set.
         Decision::Approve { approved } => approved,
     };
+    // Fail closed: the `approved` line is written before the intent and before the first byte of the real tree changes; if it
+    // cannot be written, nothing is applied (and no intent is left unfinished).
+    if audit
+        .gate(line("writeback.set", &set_hash, None, "approved".into()))
+        .is_err()
+    {
+        let record_error = record(done(&set_hash, "ledger-failed".into(), vec![]));
+        return Recorded {
+            outcome: WriteBack::Refused("the audit line could not be written; nothing was written"),
+            record_error,
+            ledger_error: None,
+        };
+    }
     // Fail closed: the intent is durable before the first byte of the real tree changes.
     if rec.is_some() {
         let intent = WorkspaceRecord::Intent {
@@ -230,7 +356,7 @@ fn run(
             paths: set.changes.iter().map(|c| c.path.clone()).collect(),
         };
         if let Some(e) = record(intent) {
-            ledger.record(line(
+            audit.put(line(
                 "writeback.refused",
                 &set_hash,
                 None,
@@ -241,6 +367,7 @@ fn run(
                     "the intent could not be recorded; nothing was written",
                 ),
                 record_error: Some(e),
+                ledger_error: None,
             };
         }
     }
@@ -253,22 +380,23 @@ fn run(
     match apply(&set, &set_hash, &approved, work, real) {
         Ok(paths) => {
             for c in set.needing_approval() {
-                ledger.record(line(
+                audit.put(line(
                     "writeback.path",
                     &set_hash,
                     Some(&c.path),
                     "approved".into(),
                 ));
             }
-            ledger.record(line("writeback.set", &set_hash, None, "applied".into()));
+            audit.put(line("writeback.set", &set_hash, None, "applied".into()));
             let record_error = record(done(&set_hash, "applied".into(), held_approved));
             Recorded {
                 outcome: WriteBack::Applied { set_hash, paths },
                 record_error,
+                ledger_error: None,
             }
         }
         Err(error) => {
-            ledger.record(line(
+            audit.put(line(
                 "writeback.set",
                 &set_hash,
                 None,
@@ -278,6 +406,7 @@ fn run(
             Recorded {
                 outcome: WriteBack::Failed { set_hash, error },
                 record_error,
+                ledger_error: None,
             }
         }
     }
@@ -489,7 +618,7 @@ impl<W: WorkCopy, R: RealTree, A: Approver, L: Ledger> ToolHost for WriteBackToo
             return ToolOutcome::error(format!("unknown tool {name}"));
         }
         let manifest = (self.manifest_of)(&self.work);
-        let out = write_back(
+        let rec = run(
             self.mode,
             self.policy,
             &self.base,
@@ -498,8 +627,14 @@ impl<W: WorkCopy, R: RealTree, A: Approver, L: Ledger> ToolHost for WriteBackToo
             &mut self.real,
             &mut self.approver,
             &mut self.ledger,
+            None,
         );
-        let (is_error, text) = tool_outcome(&mut self.base, &self.work, &out);
+        let (is_error, mut text) = tool_outcome(&mut self.base, &self.work, &rec.outcome);
+        if let Some(e) = &rec.ledger_error {
+            text.push_str(&format!(
+                "\nWARNING: an audit line could not be written ({e}); tell the person"
+            ));
+        }
         if is_error {
             ToolOutcome::error(text)
         } else {
@@ -555,6 +690,11 @@ impl<W: WorkCopy, R: RealTree, A: Approver, L: Ledger> ToolHost
         if let Some(e) = &rec.record_error {
             text.push_str(&format!(
                 "\nWARNING: the run record could not be written ({e}); tell the person"
+            ));
+        }
+        if let Some(e) = &rec.ledger_error {
+            text.push_str(&format!(
+                "\nWARNING: an audit line could not be written ({e}); tell the person"
             ));
         }
         if is_error {

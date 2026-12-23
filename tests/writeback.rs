@@ -3,8 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use agent_loop::{
-    Approver, ChangeSet, Decision, Manifest, MemoryLedger, RealTree, TOOL_NAME, ToolHost, WorkCopy,
-    WorkspaceMode, WriteBack, WriteBackTool, WritePolicy, hash_bytes, write_back,
+    Approver, ChangeSet, Decision, Ledger, LedgerError, LedgerLine, Manifest, MemoryLedger,
+    RealTree, TOOL_NAME, ToolHost, WorkCopy, WorkspaceMode, WriteBack, WriteBackTool, WritePolicy,
+    hash_bytes, write_back,
 };
 
 #[derive(Clone, Default)]
@@ -99,6 +100,7 @@ fn yes_applies_and_ledgers_the_set_and_each_approved_held_path() {
     assert_eq!(
         got,
         [
+            ("writeback.set", None, "approved"),
             ("writeback.path", Some("old.rs"), "approved"),
             ("writeback.set", None, "applied")
         ]
@@ -294,4 +296,107 @@ async fn calling_the_tool_applies_then_the_next_call_diffs_from_the_new_base() {
     );
     // An unknown tool name is an error, not a write-back.
     assert!(d.call("c4", "other", &serde_json::json!({})).await.is_error);
+}
+
+/// A ledger that writes the first `from` lines and fails every one after (`from` 0: it fails at once).
+struct FailFrom {
+    from: usize,
+    seen: usize,
+    lines: Vec<LedgerLine>,
+}
+impl FailFrom {
+    fn new(from: usize) -> Self {
+        Self {
+            from,
+            seen: 0,
+            lines: vec![],
+        }
+    }
+}
+impl Ledger for FailFrom {
+    fn record(&mut self, line: LedgerLine) -> Result<(), LedgerError> {
+        let n = self.seen;
+        self.seen += 1;
+        if n >= self.from {
+            return Err(LedgerError("disk full".into()));
+        }
+        self.lines.push(line);
+        Ok(())
+    }
+}
+
+fn run_with(ledger: &mut impl Ledger) -> (WriteBack, Tree, Tree) {
+    let base = Tree::of(&[("a.rs", "1")]);
+    let work = Tree::of(&[("a.rs", "2")]);
+    let mut real = base.clone();
+    let mut who = Fixed::new(approve(&[]));
+    let out = write_back(
+        M,
+        WritePolicy::Ask,
+        &base.manifest(),
+        &work.manifest(),
+        &work,
+        &mut real,
+        &mut who,
+        ledger,
+    );
+    (out, base, real)
+}
+
+#[test]
+fn a_ledger_that_cannot_write_the_approved_line_stops_the_apply() {
+    let mut led = FailFrom::new(0);
+    let (out, base, real) = run_with(&mut led);
+    assert!(matches!(out, WriteBack::Refused(_)), "{out:?}");
+    assert_eq!(real.manifest(), base.manifest(), "nothing was written");
+}
+
+#[test]
+fn a_ledger_that_writes_every_line_lets_the_apply_through() {
+    // The control for the test above: the same call with a ledger that works.
+    let mut led = FailFrom::new(usize::MAX);
+    let (out, _base, real) = run_with(&mut led);
+    assert!(matches!(out, WriteBack::Applied { .. }), "{out:?}");
+    assert_eq!(real.0["a.rs"], b"2");
+    assert_eq!(led.lines[0].outcome, "approved", "written before the apply");
+}
+
+#[test]
+fn a_line_that_fails_after_the_apply_does_not_undo_it() {
+    let mut led = FailFrom::new(1); // the `approved` line is written, `applied` is not
+    let (out, _base, real) = run_with(&mut led);
+    assert!(matches!(out, WriteBack::Applied { .. }), "{out:?}");
+    assert_eq!(real.0["a.rs"], b"2");
+}
+
+#[tokio::test]
+async fn the_tool_tells_the_model_a_failed_audit_line_stopped_the_write_and_warns_when_one_failed_after()
+ {
+    let base = Tree::of(&[("a.rs", "1")]);
+    let work = Tree::of(&[("a.rs", "2")]);
+    let mk = |from| WriteBackTool {
+        mode: M,
+        policy: WritePolicy::Ask,
+        base: base.manifest(),
+        work: work.clone(),
+        real: base.clone(),
+        approver: Fixed::new(approve(&[])),
+        ledger: FailFrom::new(from),
+        manifest_of: |w: &Tree| w.manifest(),
+    };
+    let mut stopped = mk(0);
+    let out = stopped.call("c", TOOL_NAME, &serde_json::json!({})).await;
+    assert!(out.is_error, "{}", out.text);
+    assert!(out.text.contains("audit line"), "{}", out.text);
+    assert_eq!(stopped.real.manifest(), base.manifest());
+    let mut late = mk(1);
+    let out = late.call("c", TOOL_NAME, &serde_json::json!({})).await;
+    assert!(!out.is_error, "{}", out.text);
+    assert!(
+        out.text
+            .contains("WARNING: an audit line could not be written"),
+        "{}",
+        out.text
+    );
+    assert_eq!(late.real.manifest(), work.manifest());
 }

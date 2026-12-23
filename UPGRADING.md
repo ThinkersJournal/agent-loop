@@ -29,3 +29,12 @@ Not breaking (additive): `AntSpawnSession::exec_in(cmd, Some(cwd))`; `exec` is u
 ## 0.9.x to the next minor release
 
 Breaking: `RunConfig::max_turns` is removed. Delete the `.max_turns(n)` call from your `RunConfig`; the turn limit of a run is the `max_turns` argument of `Driver::open`.
+
+## 0.10.x to the next minor release
+
+Breaking: `Ledger::record` returns `Result<(), LedgerError>`, and `Recorded` has a new field.
+
+- A `Ledger` of your own: change `fn record(&mut self, line: LedgerLine)` to `fn record(&mut self, line: LedgerLine) -> Result<(), LedgerError>` and return `Err(LedgerError(why))` when the line could not be written. `MemoryLedger` returns `Ok(())` every time.
+- A write-back writes a ledger line with outcome `approved` (event `writeback.set`) after the person says yes and before the real tree changes. If that line cannot be written the outcome is `WriteBack::Refused` and nothing is applied. A ledger that compares its whole list of lines in a test sees one more line per applied write-back.
+- `Recorded` has a field `ledger_error: Option<String>`: the first ledger error of the call (also set when the `approved` line was the one that failed). A struct literal of `Recorded` needs it; reading `outcome` and `record_error` is unchanged. A line that cannot be written after the apply does not undo it; the tools add a warning to their result.
+- New: `FsLedger::open(path)` appends one JSON line per `LedgerLine` and calls `sync_all` after each. `LedgerLine` derives `Serialize` and `Deserialize`.
