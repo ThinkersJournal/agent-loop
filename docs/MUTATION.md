@@ -292,3 +292,12 @@ Six hand-made single-site mutants on the branch `sub-agents` (`cargo test --test
 | the counting ledger does not forward the line | the ledger test and the declined-write-back test |
 
 Two things went wrong on the way and were corrected: a test that sent a policy-refused write-back through a driver failed on the real code (the tool is hidden from the model under that policy, so the driver rejects the call), and was replaced by the direct ledger test; and two mutants did not apply on the first run because `cargo fmt` had split their anchor over lines, so their first results were empty and were re-run.
+
+## `subagent.rs`: depth limit (2026-12-23, by hand, not a cargo-mutants run)
+
+Two hand-made single-site mutants on the branch `sub-agents` (`cargo test --all-features --test subagent_depth`; real code: 5 tests pass), each restored from a backup; the diff size printed before each run was the same 24 inserted lines as the unmutated branch (the mutant replaces one expression in place).
+
+| Mutant | Result |
+|---|---|
+| `>` for `>=` in the depth check | 4 of the 5 tests fail; the top-level test passes |
+| the check disabled (`false &&`) | the same 4 fail; the top-level test passes |

@@ -118,6 +118,8 @@ pub struct SubAgentTool<M, T, S, F> {
     pool: SpendPool,
     recipes: F,
     roles: String,
+    depth: usize,
+    max_depth: usize,
     _types: Types<M, T, S>,
 }
 
@@ -132,8 +134,24 @@ where
             pool,
             recipes,
             roles: String::new(),
+            depth: 0,
+            max_depth: 1,
             _types: PhantomData,
         }
+    }
+
+    /// How many sub-agent levels sit above this tool: 0 for the top-level agent's tool (the default), 1 for the tool a sub-agent is given, and so on.
+    /// A recipe that gives its sub-agent an `agent_run` of its own builds it with `.at_depth(1)`.
+    pub fn at_depth(mut self, depth: usize) -> Self {
+        self.depth = depth;
+        self
+    }
+
+    /// How many levels of sub-agents may start (default 1: the top-level agent's children may not start their own). A call at `depth >= max_depth`
+    /// is an error and starts nothing.
+    pub fn with_max_depth(mut self, max_depth: usize) -> Self {
+        self.max_depth = max_depth;
+        self
     }
 
     /// Text added to the tool's description so the model knows the role names, e.g. `"roles: reviewer (reads code), tester (runs tests)"`.
@@ -192,6 +210,12 @@ where
         ) else {
             return ToolOutcome::error("agent_run needs a string `task` and a string `role`");
         };
+        if self.depth >= self.max_depth {
+            return ToolOutcome::error(format!(
+                "the sub-agent was not started: the depth limit is {} and this call is at depth {}",
+                self.max_depth, self.depth
+            ));
+        }
         // What the parent has left (its cap minus what it spent at its last boundary minus what its children spent), if its pool was told a cap.
         let left = match self.pool.remaining() {
             Ok(left) => left,
