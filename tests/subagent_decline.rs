@@ -226,6 +226,7 @@ fn the_counting_ledger_counts_a_person_saying_no_and_a_policy_refusing_and_forwa
         set_hash: "h".into(),
         path: None,
         outcome: outcome.into(),
+        agent: None,
     };
     for outcome in [
         "approved",

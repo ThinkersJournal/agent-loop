@@ -54,6 +54,10 @@ pub struct LedgerLine {
     /// `approved` (the person said yes: written before the real tree is touched), `applied`, `denied`, `empty`, `failed:<why>`,
     /// `policy-deny`, `not-copy-back`, `ledger-failed`.
     pub outcome: String,
+    /// The sub-agent whose write-back this line belongs to (its session id), or `None` for the top-level agent. Lines written before this field
+    /// existed read back with `None`; a `None` is left out of the written line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// A ledger line that could not be written.
@@ -280,6 +284,7 @@ fn run_inner(
         set_hash: set_hash.into(),
         path: path.map(str::to_string),
         outcome,
+        agent: None,
     };
     // Appends one record; a failure is carried, never swallowed.
     let record = |r: WorkspaceRecord| -> Option<String> {

@@ -101,6 +101,35 @@ impl<G: Ledger> Ledger for CountingLedger<G> {
     }
 }
 
+/// A [`Ledger`] that names `agent` (a sub-agent's session id) on every line it passes to `inner`, unless the line already names one.
+pub struct AgentLedger<G> {
+    agent: String,
+    inner: G,
+}
+
+impl<G> AgentLedger<G> {
+    pub fn new(agent: impl Into<String>, inner: G) -> Self {
+        Self {
+            agent: agent.into(),
+            inner,
+        }
+    }
+
+    /// The ledger underneath.
+    pub fn into_inner(self) -> G {
+        self.inner
+    }
+}
+
+impl<G: Ledger> Ledger for AgentLedger<G> {
+    fn record(&mut self, mut line: LedgerLine) -> Result<(), LedgerError> {
+        if line.agent.is_none() {
+            line.agent = Some(self.agent.clone());
+        }
+        self.inner.record(line)
+    }
+}
+
 /// Records why the child stopped, for the outcome the parent's model reads.
 struct Capture(Arc<Mutex<Option<StopReason>>>);
 impl Hook for Capture {

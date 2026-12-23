@@ -151,6 +151,7 @@ fn run_staged_inner<L: Lines>(
         set_hash: set_hash.into(),
         path: path.map(str::to_string),
         outcome,
+        agent: None,
     };
     // Appends one record; a failure is carried, never swallowed.
     let record = |r: WorkspaceRecord| -> Option<String> {
