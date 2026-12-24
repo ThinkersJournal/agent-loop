@@ -30,7 +30,7 @@ fn cmd(words: &[&str]) -> Vec<String> {
 const WAIT: std::time::Duration = std::time::Duration::from_secs(90);
 
 #[test]
-#[ignore = "needs a real spawn: set AGENT_LOOP_LIVE_SPAWN and run with -- --ignored --nocapture"]
+#[ignore = "blocked 2026-12-21 on the antspawn machine account: live-spawn run 50708044213 failed with `cannot read C:\\ProgramData\\antspawn\\runner.toml: Access is denied`; run with AGENT_LOOP_LIVE_SPAWN set and -- --ignored --nocapture once the account exists; the same logic is covered without a real spawn by tests/antspawn.rs and tests/antspawn_child.rs"]
 fn a_real_spawn_session_opens_runs_a_command_stages_a_change_and_closes() {
     let spawn = std::env::var_os("AGENT_LOOP_LIVE_SPAWN").expect(
         "AGENT_LOOP_LIVE_SPAWN is unset: this test needs the path of a real spawn executable",

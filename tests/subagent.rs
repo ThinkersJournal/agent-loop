@@ -373,3 +373,23 @@ async fn the_parents_total_stays_within_its_cap_plus_one_parent_call_plus_one_ch
     // The child itself stopped at its (shrunk) cap of 30: three model calls.
     assert_eq!(pool.spent().unwrap().total(), Some(30));
 }
+
+#[test]
+fn the_roles_text_is_added_to_the_tools_description_and_only_when_given() {
+    let pool = SpendPool::new();
+    let plain = SubAgentTool::new("p", pool.clone(), |_: &str, _: &str| {
+        None::<Recipe<Mock, Ping, Shared>>
+    });
+    let d = plain.definitions();
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].description, "Run a sub-agent on a task and get its answer.");
+    let with = SubAgentTool::new("p", pool, |_: &str, _: &str| {
+        None::<Recipe<Mock, Ping, Shared>>
+    })
+    .with_roles_text("roles: reviewer (reads code)");
+    let d = with.definitions();
+    assert_eq!(
+        d[0].description,
+        "Run a sub-agent on a task and get its answer. roles: reviewer (reads code)"
+    );
+}
