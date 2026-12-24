@@ -1,6 +1,6 @@
 # README claims and the tests behind them (outside the Sub-agents paragraph)
 
-Checked 2026-12-24 against the tree of branch `s2-follow-ups`. For the Sub-agents paragraph see the table in `docs/SUBAGENTS.md`. A test named here is the one that fails if the sentence stops being true; it is not a proof of the whole sentence. A claim with no test says so.
+Checked 2026-12-24 against the tree of branch `s2-follow-ups`. For the Sub-agents paragraph see the table in `docs/SUBAGENTS.md`. A test named here is the one that fails if the sentence stops being true; it is not a proof of the whole sentence. A claim with no test says so. **Assertions not read** beyond the five sampled below: a name here was checked to exist under `tests/`, nothing more.
 
 | README claim | Test |
 |---|---|
@@ -17,18 +17,32 @@ Checked 2026-12-24 against the tree of branch `s2-follow-ups`. For the Sub-agent
 | a lost final record cannot be detected | `tests/records.rs::a_missing_record_in_the_middle_is_a_gap_and_a_lost_last_one_is_not_detectable` |
 | only a backend meeting `durable_records_needs()` gives records the durable guarantee; one that does not declare it fails | `tests/records.rs::only_fs_durable_meets_the_durable_needs_and_round_trips`, `a_store_that_does_not_declare_the_needs_fails_instead_of_losing_records` |
 | `RecordedWriteBackTool` is offered exactly when the plain tool is, records declines, and tells the model when a record cannot be written | `tests/recorded_tool.rs::it_is_offered_exactly_when_the_plain_tool_is`, `a_declined_call_is_an_error_result_and_is_recorded`, `if_the_intent_cannot_be_recorded_the_model_is_told_and_nothing_is_written` |
+| a run that finishes on the call that crosses the cap is not stopped | `tests/readme_claims.rs::a_run_that_finishes_on_the_call_that_crosses_the_cap_is_not_stopped` |
+| `open`'s prompt and turn limit are used only when nothing is saved | `tests/readme_claims.rs::open_takes_its_prompt_and_turn_limit_only_when_nothing_is_saved` |
+| `cargo run --example quickstart` runs | `tests/readme_claims.rs::the_quickstart_example_runs_and_prints_its_scripted_answer` |
+| `FileStore` and `FileInbox` are removed | the two `compile_fail,E0432` doctests in `src/lib.rs` |
 
-## Claims with no test found
+## Sampled by hand (2026-12-24, tree `s2-follow-ups`)
 
-Found by reading the test names under `tests/` and searching them for the claim's words (2026-12-24); a test that covers one under another name would move it to the table above.
+Each named test was run against a one-line hand-made mutant of the code it covers: anchor found exactly once, diff 1 line changed, the test FAILED, and the file was restored (diff empty afterwards). The first five are existing tests; the last four are the new ones, each also run green on the real tree first.
 
-- A run that finishes on the call that crosses the cap is not stopped: no test names this case (`tests/budget.rs::the_cap_boundary_is_cap_minus_one_continues_cap_and_above_stop` covers the boundary value, not a run that ends on that call).
-- On `open`, `prompt` and `max_turns` are used only when nothing is saved: no test.
-- A model that is not rig's cannot yet build a `ModelStream`: a statement about the type's constructors, no test.
-- Saved sessions are engine-specific: a design statement, no test (the README says so).
-- `WriteBackTool` does not keep records: no test.
-- `FileStore` and `FileInbox` are removed: no test; a build that names them fails.
+| Test | Mutant | Result |
+|---|---|---|
+| `maxturns::the_open_argument_is_the_limit` | `open` adds 1 to `max_turns` | FAILED |
+| `budget::a_capped_run_stops_after_the_first_response_that_reports_no_usage` | the unreported-usage stop is switched off | FAILED |
+| `records::a_torn_value_is_reported_and_never_trusted` | a torn value is dropped from `torn` | FAILED |
+| `recorded_tool::it_is_offered_exactly_when_the_plain_tool_is` | the offer test compares against `Ask` instead of `Deny` | FAILED |
+| `blob_store::a_damaged_newest_snapshot_falls_back_and_a_damaged_claim_fails_closed_until_cleared` | `clear_torn` picks the newest unverified file | FAILED |
+| `readme_claims::open_takes_its_prompt_and_turn_limit_only_when_nothing_is_saved` | `open` applies `max_turns` to a saved run | FAILED (a first version of this test let that mutant through; it now resumes for two more calls) |
+| `readme_claims::a_run_that_finishes_on_the_call_that_crosses_the_cap_is_not_stopped` | the run checks the cap when it is `Done` | FAILED |
+| the two `compile_fail` doctests | `pub struct FileStore;` and `pub struct FileInbox;` added to the crate | both FAILED |
+| `the_quickstart_example_runs_and_prints_its_scripted_answer` | not mutated: it runs `cargo run --example quickstart` and checks the printed answer | no known-bad |
+
+## Claims still with no test
+
+- Saved sessions are engine-specific: a design statement (the README says so).
 - Power-cut survival on ext4 and NTFS, and macOS being unverified: evidence from PersistAnt's own runs, not from a test here.
-- `cargo run --example quickstart` runs: the example is built by CI (`clippy --all-targets --examples`); nothing runs it.
+- `ModelStream::from_rig` is how this crate builds a `ModelStream`: a statement about the type's constructors; every test and example uses it.
+- `WriteBackTool` takes no record log: a statement about its fields; `examples/writeback.rs` builds it by struct literal, and CI compiles that.
 
-Counted: 13 claims with a named test, 8 with none found.
+Counted (2026-12-24): 21 claims; 17 with a named test; 4 with none found. Of the 17, 5 existing tests and 3 new ones were sampled as above; the quickstart test has no known-bad.
