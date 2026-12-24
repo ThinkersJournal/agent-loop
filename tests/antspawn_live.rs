@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Live test of the antspawn path against a real `spawn session` child process (ROADMAP W13).
 //!
-//! `#[ignore]`d as a stated last resort (CIRESNAVE-EXPECTATIONS 5.1g): it needs the real antspawn account on the box that runs
-//! it, and no runner has that account. It is the repo's only `#[ignore]`. The harness reports it as **ignored**, never as
-//! passed; run with `--ignored` and `AGENT_LOOP_LIVE_SPAWN` unset, it **fails** with a message saying so.
+//! It runs on the self-hosted runner, in the `live-spawn` workflow (`.github/workflows/live-spawn.yml`), with `AGENT_LOOP_LIVE_SPAWN` set to a
+//! `spawn` built from a pinned antspawn commit on main. The GitHub test job builds it with the rest and runs everything but this one test
+//! (`-- --skip a_real_spawn_session_opens_runs_a_command_stages_a_change_and_closes`); `tools/check-ignored.py` checks that the skip names this test and that no test is `#[ignore]`d. Run without
+//! `AGENT_LOOP_LIVE_SPAWN`, it **fails** with a message saying so.
 //!
-//! - Owner: the agent-loop lane writes it; the antspawn lane runs it on request (via pm-ants).
-//! - Detector (accepted by the PM, 2026-12-19): the CI job `ignored tests are the declared set` (`tools/check-ignored.py`) lists
-//!   the ignored tests and fails unless they are exactly this one. It does not run the test.
-//! - Cadence: a by-hand run for each agent-loop release that changes `src/antspawn.rs`, and at least monthly; the dated result
-//!   goes in ROADMAP W13.
+//! - Owner: the agent-loop lane writes it; the live-spawn job runs it on pushes to main and on dispatch.
 //!
 //! Run it with `AGENT_LOOP_LIVE_SPAWN` set to the path of the `spawn` executable, on a box with the antspawn runner installed.
 //!
@@ -17,7 +14,7 @@
 //! path of `AntSpawnSandbox::open_session`. The session runs on a worker thread and the test waits at most 90 seconds for
 //! it, so a wedged `spawn`, or a pipe that sent nothing, fails the test instead of hanging it.
 //!
-//! Run: `AGENT_LOOP_LIVE_SPAWN=<path to spawn.exe> cargo test --test antspawn_live -- --ignored --nocapture`
+//! Run: `AGENT_LOOP_LIVE_SPAWN=<path to spawn.exe> cargo test --test antspawn_live -- --nocapture`
 //! Expected output shape: the lines `LIVE: opened copy-back session`, `LIVE: exec exited 0, stdout contains the echo`,
 //! `LIVE: changes staged made.txt, host root untouched`, `LIVE: closed`, and `test result: ok. 1 passed`.
 
@@ -30,7 +27,6 @@ fn cmd(words: &[&str]) -> Vec<String> {
 const WAIT: std::time::Duration = std::time::Duration::from_secs(90);
 
 #[test]
-#[ignore = "blocked 2026-12-21 on the antspawn machine account: live-spawn run 50708044213 failed with `cannot read C:\\ProgramData\\antspawn\\runner.toml: Access is denied`; run with AGENT_LOOP_LIVE_SPAWN set and -- --ignored --nocapture once the account exists; the same logic is covered without a real spawn by tests/antspawn.rs and tests/antspawn_child.rs"]
 fn a_real_spawn_session_opens_runs_a_command_stages_a_change_and_closes() {
     let spawn = std::env::var_os("AGENT_LOOP_LIVE_SPAWN").expect(
         "AGENT_LOOP_LIVE_SPAWN is unset: this test needs the path of a real spawn executable",
