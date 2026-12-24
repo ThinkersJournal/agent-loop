@@ -382,7 +382,10 @@ fn the_roles_text_is_added_to_the_tools_description_and_only_when_given() {
     });
     let d = plain.definitions();
     assert_eq!(d.len(), 1);
-    assert_eq!(d[0].description, "Run a sub-agent on a task and get its answer.");
+    assert_eq!(
+        d[0].description,
+        "Run a sub-agent on a task and get its answer."
+    );
     let with = SubAgentTool::new("p", pool, |_: &str, _: &str| {
         None::<Recipe<Mock, Ping, Shared>>
     })

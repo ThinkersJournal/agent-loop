@@ -102,5 +102,8 @@ async fn main() {
             println!("child {agent}: {event:?}");
         }
     }
-    println!("children spent {:?} tokens", pool.spent().expect("pool").total());
+    println!(
+        "children spent {:?} tokens",
+        pool.spent().expect("pool").total()
+    );
 }
