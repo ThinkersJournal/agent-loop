@@ -51,11 +51,23 @@ pub enum Event {
     Error {
         message: String,
     },
+    /// An event of a sub-agent, named by its session id. It reaches the stream only when the sub-agent's [`Recipe`](crate::Recipe) has a sink;
+    /// a [`Status`] does not fold it (the sub-agent's tokens reach the parent through the spend pool, not through events).
+    Child {
+        agent: String,
+        event: Box<Event>,
+    },
 }
 
 /// Receives events from the driver. Must not block for long: it runs on the loop's own task.
 pub trait EventSink {
     fn emit(&mut self, event: Event);
+}
+
+impl EventSink for Box<dyn EventSink> {
+    fn emit(&mut self, event: Event) {
+        (**self).emit(event);
+    }
 }
 
 /// A cloneable in-memory sink: keep one clone, give the other to the driver, read `events()` any time.
@@ -158,7 +170,7 @@ impl Status {
                     open: self.open_tools,
                 });
             }
-            Event::Compacted { .. } | Event::BudgetWarning { .. } => {}
+            Event::Compacted { .. } | Event::BudgetWarning { .. } | Event::Child { .. } => {}
             Event::Stopped | Event::Finished => self.activity = Activity::Idle,
             Event::Error { .. } => self.activity = Activity::Failed,
         }

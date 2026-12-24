@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::budget::{PooledCap, SpendPool, Spent, TokenCap};
 use crate::driver::{Driver, End, Model, ToolHost, ToolOutcome};
+use crate::events::{Event, EventSink};
 use crate::hook::{Hook, StopReason};
 use crate::run::RunConfig;
 use crate::store::SessionStore;
@@ -44,6 +45,8 @@ pub struct Recipe<M, T, S> {
     /// The counter the child's write-back tool's ledger feeds (wrap that ledger in a [`CountingLedger`] over the same counter). When the child ends and the counter
     /// went up, the parent's outcome is an error: a person declined the child's write-back. `None`: declines are not looked for.
     pub declines: Option<DeclineCounter>,
+    /// Where the child's events go, each wrapped as [`Event::Child`] with the child's session id. `None`: they are dropped.
+    pub events: Option<Box<dyn EventSink>>,
 }
 
 impl<M, T, S> Recipe<M, T, S> {
@@ -57,6 +60,7 @@ impl<M, T, S> Recipe<M, T, S> {
             token_cap: None,
             pool: SpendPool::new(),
             declines: None,
+            events: None,
         }
     }
 }
@@ -127,6 +131,21 @@ impl<G: Ledger> Ledger for AgentLedger<G> {
             line.agent = Some(self.agent.clone());
         }
         self.inner.record(line)
+    }
+}
+
+/// Wraps each event of one child as [`Event::Child`] for the sink the host gave its recipe.
+struct ChildSink {
+    agent: String,
+    inner: Box<dyn EventSink>,
+}
+
+impl EventSink for ChildSink {
+    fn emit(&mut self, event: Event) {
+        self.inner.emit(Event::Child {
+            agent: self.agent.clone(),
+            event: Box::new(event),
+        });
     }
 }
 
@@ -270,11 +289,18 @@ where
             token_cap,
             pool,
             declines,
+            events,
         } = recipe;
         let declined_before = declines.as_ref().map_or(0, DeclineCounter::count);
 
         let stopped = Arc::new(Mutex::new(None));
-        let mut driver = Driver::new(child_session, model, tools, store, config);
+        let mut driver = Driver::new(child_session.clone(), model, tools, store, config);
+        if let Some(sink) = events {
+            driver.set_sink(ChildSink {
+                agent: child_session,
+                inner: sink,
+            });
+        }
         driver.set_hook(Capture(stopped.clone()));
         // The child's cap: its recipe's, or what the parent has left if that is less. Told to the child's pool so its own sub-agents are sized the same way.
         let cap = match (token_cap, left) {

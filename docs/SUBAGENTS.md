@@ -124,8 +124,9 @@ What remains is the same set being sent twice in one record session. S2 closes t
   id), which changes a public struct and so is a breaking change; it rides with W14 (the fail-closed `Ledger`), whose own change to the
   `Ledger` trait is already breaking, so one release carries both.
 * **Events.** The child's `Event`s are forwarded to the parent's `EventSink` wrapped with the child's id. `Event` is an enum without
-  `#[non_exhaustive]`, so a new variant (`Child { id, event }`) is a breaking change; it rides in the same release. A host that does not
-  forward gets no child events.
+  `#[non_exhaustive]`, so the new variant `Event::Child { agent, event }` is a breaking change; it rides in the same release. A recipe with a
+  sink (`Recipe::events`) gets each of its child's events wrapped with the child's session id; a recipe without one gets none. A `Status`
+  does not fold `Child` events: the child's tokens reach the parent through the pool, not through events.
 * **Run record.** Write-back intents and outcomes of a child go to the run record under the child's session id (`Records` is keyed by
   session), not the parent's.
 

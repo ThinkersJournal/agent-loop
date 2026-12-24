@@ -38,3 +38,11 @@ Breaking: `Ledger::record` returns `Result<(), LedgerError>`, and `Recorded` has
 - A write-back writes a ledger line with outcome `approved` (event `writeback.set`) after the person says yes and before the real tree changes. If that line cannot be written the outcome is `WriteBack::Refused` and nothing is applied. A ledger that compares its whole list of lines in a test sees one more line per applied write-back.
 - `Recorded` has a field `ledger_error: Option<String>`: the first ledger error of the call (also set when the `approved` line was the one that failed). A struct literal of `Recorded` needs it; reading `outcome` and `record_error` is unchanged. A line that cannot be written after the apply does not undo it; the tools add a warning to their result.
 - New: `FsLedger::open(path)` appends one JSON line per `LedgerLine` and calls `sync_all` after each. `LedgerLine` derives `Serialize` and `Deserialize`.
+
+## 0.11.x to the next minor release
+
+Breaking: `LedgerLine` has a new field, and `Event` has a new variant.
+
+- `LedgerLine` has `agent: Option<String>`: the session id of the sub-agent a line belongs to, `None` for the top-level agent. A struct literal of `LedgerLine` needs `agent: None`. A line with no agent is written without the key, and a line written before this field existed reads back with `None`, so existing ledger files still read. `AgentLedger::new(session_id, inner)` names the agent on each line it passes on.
+- `Event` has a variant `Child { agent, event }`: an event of a sub-agent, sent only to a sink the host gave the sub-agent's `Recipe::events`. A `match` on `Event` with no wildcard arm needs an arm for it; a `Status` ignores it.
+- New: `SubAgentTool`, `Recipe`, `SpendPool` and `PooledCap` (see `docs/SUBAGENTS.md`).

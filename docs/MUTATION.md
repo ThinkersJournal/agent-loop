@@ -314,3 +314,16 @@ Four hand-made single-line mutants on the branch `sub-agents` (`cargo test --all
 | `#[serde(default)]` removed from the field | **0 fail, 6 pass** |
 
 The last one is not a test gap in my reading, not a proof: serde's derive reads a missing `Option` field as `None` without `#[serde(default)]`, so removing it changes nothing a line can show; the test of an old line without the key passes under it and under the real code.
+
+## `Event::Child` and `Recipe::events` (2026-12-23, by hand, not a cargo-mutants run)
+
+Four hand-made mutants on the branch `sub-agents` (`cargo test --all-features --test subagent_events`; real code: 5 tests pass), each restored from a backup.
+
+| Mutant | Failing tests |
+|---|---|
+| every child event is wrapped with the agent `parent` instead of the child's session id | `a_childs_events_reach_the_sink_wrapped_with_its_session_id`, `a_second_child_is_told_apart_by_its_session_id` |
+| the recipe's sink is never installed | those two and `a_childs_events_sit_between_the_parents_tool_started_and_tool_finished` |
+| a `Status` folds a `Child` event's inner event | `a_childs_events_do_not_change_the_parents_status` |
+| events pass to the sink without the `Child` wrapper | the same three as the sink-never-installed mutant |
+
+In all four the no-sink control test passes, so the failures come from the mutated line, not from a test that fails on its own.

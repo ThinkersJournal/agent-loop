@@ -111,7 +111,11 @@ async fn a_raised_limit_allows_exactly_that_many_levels() {
     assert!(!one.call("c1", "agent_run", &args()).await.is_error);
     let mut two = tool_at(2, Some(2), &asked, &store);
     let out = two.call("c2", "agent_run", &args()).await;
-    assert!(out.is_error && out.text.contains("depth limit"), "{}", out.text);
+    assert!(
+        out.is_error && out.text.contains("depth limit"),
+        "{}",
+        out.text
+    );
     assert_eq!(*asked.lock().unwrap(), 1);
 }
 
@@ -138,7 +142,11 @@ async fn a_child_that_calls_agent_run_is_told_no_and_finishes_without_a_grandchi
         .at_depth(1);
         let model = Mock(MockCompletionModel::from_stream_turns([
             vec![
-                E::tool_call("n1", "agent_run", serde_json::json!({"task":"x","role":"r"})),
+                E::tool_call(
+                    "n1",
+                    "agent_run",
+                    serde_json::json!({"task":"x","role":"r"}),
+                ),
                 ten(),
             ],
             vec![E::text("done without help"), ten()],
