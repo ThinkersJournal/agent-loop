@@ -23,6 +23,10 @@ env:
   CARGO_TERM_COLOR: never
   # antspawn at ThinkersJournal/antspawn main when this file was written.
   SPAWN_COMMIT: 4c0c0ff24fd9d06ae4fbd5f4235969197ee79a48
+  # agent-loop's own antspawn account, task and root (the elevated step ran 2026-12-24; antspawn's answer: the live account is not ours to read).
+  ANTSPAWN_ACCOUNT: antspawn-run-al
+  ANTSPAWN_TASK: AntSpawnRunnerAl
+  ANTSPAWN_ROOT: C:\ProgramData\antspawn-al
 
 jobs:
   live-spawn:
