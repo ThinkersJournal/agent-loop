@@ -231,3 +231,99 @@ Two hand-made mutants on the branch `fail-closed-ledger`; a whole-file `cargo mu
 `cargo mutants --file src/writeback.rs --file src/stagedwriteback.rs -j 1 --all-features` (cargo-mutants 27.1.0) through the slot, on the branch `fail-closed-ledger` at 94b92a9 (clean tree). Baseline 136 s build + 23 s test, test timeout auto-set to 119 s.
 
 **64 mutants tested in 37 min: 43 caught, 21 unviable, 0 missed, 0 timeouts; exit code 0.** The count agrees with `cargo mutants --list` for the two files (40 + 24). Unviable mutants do not compile and were not run. This run covers the audit-line gate, `Audit`, `FsLedger` and the existing write-back code in the two files; it is a run of one ref, not of later commits.
+## `budget.rs`: `SpendPool` and `PooledCap` (2026-12-21, by hand, not a cargo-mutants run)
+
+Six hand-made mutants on the branch `sub-agents`, each restored from a backup after its run (`cargo test --lib --test spend_pool`). A whole-file `cargo mutants` run on `src/budget.rs` has not been done for the new code.
+
+| Mutant | Caught by |
+|---|---|
+| `PooledCap::check` asks the inner policy about the run's own spend, ignoring the pool | 5 of the 9 tests in `tests/spend_pool.rs` |
+| `SpendPool::combined` adds the run's own spend to the pool (double counting) | 4 of the 9 in `tests/spend_pool.rs` |
+| a poisoned pool makes `PooledCap` continue | `budget::tests::a_poisoned_pool_stops_the_run_and_does_not_read_as_zero` |
+| a poisoned pool is read as an empty pool | the same unit test |
+| a new file `src/moved.rs` holding a `Mutex<crate::Spent>` and an `.await` (the lock moved out of `budget.rs`, path-qualified) | the same test (the scan reads every file in `src/` with `Mutex` and `Spent` in its code; a first version that matched the text `Mutex<Spent>` would have missed this one) |
+| an `async fn` with an `.await` in `src/budget.rs` | `the_file_that_holds_the_pools_lock_has_no_await_so_it_is_never_held_across_one` |
+
+With the real code all 9 integration tests and both unit tests pass. The source scan in the last row is a blunt check; `#![deny(clippy::await_holding_lock)]` at the top of the module is the guard.
+
+## `subagent.rs`: `SubAgentTool` (2026-12-21, by hand, not a cargo-mutants run)
+
+Six hand-made single-site mutants on the branch `sub-agents`, each restored from a backup after its run (`cargo test --test subagent`, 7 tests; all 7 pass with the real code). A whole-file `cargo mutants` run on `src/subagent.rs` has not been done.
+
+| Mutant | Failing tests |
+|---|---|
+| the child's session id is the call id alone (no parent prefix) | `the_childs_answer_is_the_tool_outcome_and_its_session_is_parent_slash_call_id` |
+| the child's spend is added to the pool twice | 4 tests (the pool-once, cap, resume and parent-cap tests) |
+| a stopped child's spend is not added | `a_child_at_its_own_cap_...` and `a_repeated_call_over_the_same_session_resumes_the_saved_child` |
+| a stopped child returns an ok outcome | `a_child_whose_provider_reports_no_usage_...`, `a_child_at_its_own_cap_...`, the resume test |
+| the model's `token_cap` argument sets the cap | `a_child_at_its_own_cap_...` (it sends `token_cap`, `max_turns` and `model` the tool must not read) |
+| the role is ignored (always `"r"`) | `an_unknown_role_a_wrong_tool_and_missing_arguments_are_errors_and_no_child_runs` |
+
+The first mutant did not apply on its first run (Git Bash rewrote the `/{id}` anchor into a path and the script's own assertion stopped it); it was re-run with `MSYS_NO_PATHCONV=1`, and the diff showed one changed line before the test ran.
+
+## `subagent.rs` and `budget.rs`: a child's cap is what the parent has left (2026-12-21, by hand, not a cargo-mutants run)
+
+Eight hand-made single-site mutants on the branch `sub-agents` (`cargo test --test subagent --test spend_pool --lib`; with the real code: 17 unit, 12 `spend_pool` and 11 `subagent` tests pass, 0 fail), each restored from a backup after its run. The mutated file's diff size is printed before each run (every one changed 1 to 2 lines).
+
+| Mutant | Failing tests |
+|---|---|
+| a child's cap ignores what the parent has left (the recipe's cap only) | `a_childs_cap_shrinks_to_what_the_parent_has_left`, `the_parents_total_stays_within_its_cap_plus_one_parent_call_plus_one_child_call` |
+| `max` instead of `min` of the recipe's cap and what is left | `a_childs_cap_shrinks_...`, `a_recipe_cap_below_what_the_parent_has_left_still_applies` |
+| a parent with nothing left is not declined | `a_parent_with_nothing_left_declines_the_child_without_starting_it` |
+| `remaining` wraps below zero | `a_pool_that_knows_the_cap_says_what_is_left_and_never_goes_below_zero` and the decline test |
+| `remaining` leaves out what the pool holds | `a_pool_that_knows_the_cap_...` |
+| `PooledCap` does not publish the run's own spend | `a_pool_that_knows_the_cap_...`, the decline test, `a_childs_cap_shrinks_...` |
+| an `async fn` with an `.await` in `src/budget.rs` | `the_file_that_holds_the_pools_lock_has_no_await_so_it_is_never_held_across_one` |
+| the pool's lock moved to `src/moved.rs` as `Mutex<crate::Spent>` with an `.await` | the same test |
+
+The await scan first matched any file with `Mutex` and `Spent` in its code, which also matched `src/subagent.rs` (its own mutex, and `async fn call`), so it failed on the real code; it now looks for a line that puts `Mutex<` around `Spent` or `PoolState`.
+
+## `subagent.rs`: declined write-backs (`CountingLedger`, `DeclineCounter`) (2026-12-21, by hand, not a cargo-mutants run)
+
+Six hand-made single-site mutants on the branch `sub-agents` (`cargo test --test subagent_decline --test subagent --test spend_pool --lib`; real code: 17 unit, 12 `spend_pool`, 11 `subagent` and 5 `subagent_decline` tests pass, 0 fail), each restored from a backup; the diff size printed before each run was one changed line.
+
+| Mutant | Failing tests |
+|---|---|
+| declines are never counted | 4 of the 5 `subagent_decline` tests |
+| a count at or above the earlier one is a decline (`>=` for `>`) | 4 `subagent` tests and 3 `subagent_decline` tests |
+| an earlier child's declines count (`> 0` for `> declined_before`) | `only_this_childs_declines_count_not_an_earlier_childs` |
+| an `approved` line counts as a decline | the ledger test, `an_approved_write_back_is_an_ordinary_answer_...`, the earlier-child test |
+| `policy-deny` is not counted | `the_counting_ledger_counts_a_person_saying_no_and_a_policy_refusing_and_forwards_every_line` |
+| the counting ledger does not forward the line | the ledger test and the declined-write-back test |
+
+Two things went wrong on the way and were corrected: a test that sent a policy-refused write-back through a driver failed on the real code (the tool is hidden from the model under that policy, so the driver rejects the call), and was replaced by the direct ledger test; and two mutants did not apply on the first run because `cargo fmt` had split their anchor over lines, so their first results were empty and were re-run.
+
+## `subagent.rs`: depth limit (2026-12-23, by hand, not a cargo-mutants run)
+
+Two hand-made single-site mutants on the branch `sub-agents` (`cargo test --all-features --test subagent_depth`; real code: 5 tests pass), each restored from a backup; the diff size printed before each run was the same 24 inserted lines as the unmutated branch (the mutant replaces one expression in place).
+
+| Mutant | Result |
+|---|---|
+| `>` for `>=` in the depth check | 4 of the 5 tests fail; the top-level test passes |
+| the check disabled (`false &&`) | the same 4 fail; the top-level test passes |
+
+## `LedgerLine::agent` and `AgentLedger` (2026-12-23, by hand, not a cargo-mutants run)
+
+Four hand-made single-line mutants on the branch `sub-agents` (`cargo test --all-features --test ledger_agent`; real code: 6 tests pass; the whole suite at the same tree: 39 test binaries, 39 result lines, 0 failed, exit 0), each restored from a backup; the diff size printed before each was 1 insertion and 1 deletion.
+
+| Mutant | Result |
+|---|---|
+| the ledger always overwrites the agent (`if true`) | `a_line_that_already_names_an_agent_keeps_it` fails |
+| the ledger never stamps | 2 fail: the stamping test and the two-agents test |
+| a `None` agent is written as `"agent":null` (`skip_serializing_if` removed) | `a_line_with_no_agent_serialises_without_the_key_...` fails |
+| `#[serde(default)]` removed from the field | **0 fail, 6 pass** |
+
+The last one is not a test gap in my reading, not a proof: serde's derive reads a missing `Option` field as `None` without `#[serde(default)]`, so removing it changes nothing a line can show; the test of an old line without the key passes under it and under the real code.
+
+## `Event::Child` and `Recipe::events` (2026-12-23, by hand, not a cargo-mutants run)
+
+Four hand-made mutants on the branch `sub-agents` (`cargo test --all-features --test subagent_events`; real code: 5 tests pass), each restored from a backup.
+
+| Mutant | Failing tests |
+|---|---|
+| every child event is wrapped with the agent `parent` instead of the child's session id | `a_childs_events_reach_the_sink_wrapped_with_its_session_id`, `a_second_child_is_told_apart_by_its_session_id` |
+| the recipe's sink is never installed | those two and `a_childs_events_sit_between_the_parents_tool_started_and_tool_finished` |
+| a `Status` folds a `Child` event's inner event | `a_childs_events_do_not_change_the_parents_status` |
+| events pass to the sink without the `Child` wrapper | the same three as the sink-never-installed mutant |
+
+In all four the no-sink control test passes, so the failures come from the mutated line, not from a test that fails on its own.

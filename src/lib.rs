@@ -114,6 +114,7 @@ mod run;
 mod secretpolicy;
 mod stagedwriteback;
 mod store;
+mod subagent;
 mod tooldef;
 mod workspace;
 mod writeback;
@@ -124,7 +125,9 @@ pub use antspawn::{
 };
 pub use blobinbox::BlobInbox;
 pub use blobstore::BlobStore;
-pub use budget::{BudgetDecision, BudgetPolicy, Spent, TokenCap};
+pub use budget::{
+    BudgetDecision, BudgetPolicy, PoolPoisoned, PooledCap, SpendPool, Spent, TokenCap,
+};
 pub use changeset::{
     ApplyError, Change, ChangeSet, Conflict, FileStamp, Kind, Manifest, RealTree, Reason, WorkCopy,
     apply, diff, hash_bytes,
@@ -153,6 +156,9 @@ pub use stagedwriteback::{
     StagedWriteBackTool, change_set_from_staged, write_back_staged, write_back_staged_recorded,
 };
 pub use store::{MemoryStore, SessionStore, StoreError};
+pub use subagent::{
+    AgentLedger, CountingLedger, DeclineCounter, Recipe, SUBAGENT_TOOL, SubAgentTool,
+};
 pub use tooldef::{Capabilities, ToolDef};
 pub use workspace::{
     ApprovalStore, MemoryApprovals, PolicyError, Sandbox, SandboxError, Selection, Why, Workspace,

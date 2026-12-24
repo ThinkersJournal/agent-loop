@@ -12,6 +12,7 @@ fn line(n: u32) -> LedgerLine {
             None
         },
         outcome: "approved".into(),
+        agent: None,
     }
 }
 

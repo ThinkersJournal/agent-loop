@@ -80,6 +80,7 @@ async fn a_two_turn_run_emits_its_steps_in_order() {
             Event::Stopped => "stopped",
             Event::Finished => "finished",
             Event::Error { .. } => "error",
+            Event::Child { .. } => "child",
         })
         .collect();
     assert_eq!(

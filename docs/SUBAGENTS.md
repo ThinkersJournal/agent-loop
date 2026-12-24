@@ -72,10 +72,25 @@ What remains is the same set being sent twice in one record session. S2 closes t
 
 * **Turns.** The child's turn limit is set by its recipe (the argument of its own `open`), never by the model. A recipe's limit is the most the
   child gets. The parent's remaining turns are not exposed by `Driver` today and are not inherited; the host sizes recipes.
-* **Tokens.** The host sets the child's cap as `min(recipe cap, parent cap minus the parent's running spend)`, read through `Driver::spent()`
-  at the moment of the call, and installs it with `set_budget`. After the child ends, **the child's `Spent` is added to the parent's**, so
-  the parent's cap counts what its children spent. This needs one new method on `Driver` (S2: `add_spent(Spent)`); today a host that carries
-  `Spent` between drives can pass it by hand, but a tool inside the parent cannot reach the parent's running total.
+* **Tokens.** The child's cap is the smaller of its recipe's `token_cap` and what the parent has left (`SpendPool::remaining`: the parent's cap, minus its own
+  spend at its last model-call boundary, minus what its earlier children spent). The parent's `PooledCap::capped(cap, pool)` tells the pool the cap and publishes
+  its own spend at every check, so the tool reads both from the pool and the `Driver` is unchanged. The figure is **stale by at most one boundary**: the model call
+  that issued the tool call is not in it. A parent with nothing left (zero, never below) declines the call as an error without building the child. The model cannot
+  set the cap. A child's own pool gets the same treatment, so its sub-agents are sized to what it has left. After the child ends,
+  **the child's `Spent` is added to the parent's pool**, so
+  the parent's cap counts what its children spent. A tool cannot call a method on the driver that is running it (`ToolHost::call` has no
+  access to it), so this is a shared `SpendPool` instead: the host clones one pool into the `SubAgentTool` and into a `PooledCap` that wraps the parent's
+  policy (`Driver::set_budget(PooledCap::new(TokenCap::new(n), pool), Spent::default())`); the tool adds the child's `Spent` to the pool and the cap
+  adds the pool to the run's own spend at the next model-call boundary. No change to `Driver`; `SpendPool` and `PooledCap` are the new public items,
+  `tests/spend_pool.rs`. The pool holds only what children spent, once; the run's own spend stays in the driver, and the run's total is its own plus
+  the pool (`SpendPool::combined`). A pool whose lock was poisoned (a thread panicked while updating it) is unknown spend, not zero: `add` and
+  `spent` return `PoolPoisoned` and `PooledCap` stops the run. The lock is held only inside non-`async` methods, never across an `.await`.
+  **Nesting:** a sub-agent that starts its own sub-agents gets a pool of its own; when it ends, its total (its own spend plus its pool) is added once
+  to its parent's pool. Each level's cap therefore counts that level and everything below it, not its siblings or its parents.
+* **The worst case, in numbers (sub-agents run one after another in version 1).** With `PooledCap::capped`, a child stops at the first boundary at or over what the
+  parent had left, so the parent's total is at most **its cap + one parent model call + one child model call (and that call's tools)**. Example, `tests/subagent.rs`: cap 30,
+  every model call 10 tokens, a child able to spend 60: the child stops at 30, the parent's total is 40, the bound is 50. With `PooledCap::new` (the pool was not told a cap)
+  a child is bounded only by its recipe's cap, so the parent's total is at most **its cap + one boundary + the sum of the children's recipe caps**.
 * **Unreported usage fails closed.** A child that ends with `StopReason::UsageUnreported` (a provider that reports no usage under a cap)
   returns an error outcome to the parent; the parent's budget does not treat the child's spend as zero.
 * A child's budget stop returns an error outcome naming the reason; the parent decides what to do with it. It does not stop the parent.
@@ -92,12 +107,15 @@ What remains is the same set being sent twice in one record session. S2 closes t
   a child cannot start children); a call past the limit returns an error outcome.
 * **A refused write-back is an ordinary tool error** in the child; it never propagates as an approval.
 * **A declined write-back reaches the parent as an error.** The write-back tool answers a decline with an error outcome inside the child
-  (`the person declined the write-back`), and the child's model may still finish with an ordinary answer. `SubAgentTool` therefore wraps the
-  shared `Ledger` for the length of the child's run and counts lines whose outcome is `denied`, `policy-deny` or `not-copy-back`; if the
-  count is above zero when the child ends, the parent's outcome is an **error** whose text says the sub-agent's write-back was declined and the
-  real project is untouched, followed by the child's answer. With nobody present the host's approver returns `Decision::Deny`, so a
-  child that asks always lands here. Test (S2, written first): a child offered the write-back tool under a decline-all approver asks once; the
-  parent's `ToolOutcome` has `is_error` true, names the decline, and the host's real directory is unchanged.
+  (`the person declined the write-back`), and the child's model may still finish with an ordinary answer. The host therefore wraps the ledger of the
+  child's write-back tool in a `CountingLedger` over a `DeclineCounter` and puts the same counter in the recipe (`Recipe::declines`). The ledger passes every line on and counts
+  those whose outcome is `denied`, `policy-deny` or `not-copy-back`; if the count rose during the child's run and the child finished, the parent's
+  outcome is an **error** whose text says the sub-agent's write-back was declined and the real project is untouched, followed by the child's answer.
+  Only the increase during this child's run counts, so one counter can serve several children. A recipe with no counter is not checked: the tool can
+  count only what the host wired through. With nobody present the host's approver returns `Decision::Deny`, so a child that asks always lands here.
+  `tests/subagent_decline.rs`: a decline-all approver is asked once, the parent's outcome is an error naming the decline and carrying the child's answer, the real tree is
+  unchanged; an approving approver gives an ordinary answer. (A policy that refuses write-back hides the tool from the model, so those ledger
+  lines come only from a direct call; the ledger test covers every outcome.)
 
 ## 6. What a parent sees of a child
 
@@ -106,8 +124,9 @@ What remains is the same set being sent twice in one record session. S2 closes t
   id), which changes a public struct and so is a breaking change; it rides with W14 (the fail-closed `Ledger`), whose own change to the
   `Ledger` trait is already breaking, so one release carries both.
 * **Events.** The child's `Event`s are forwarded to the parent's `EventSink` wrapped with the child's id. `Event` is an enum without
-  `#[non_exhaustive]`, so a new variant (`Child { id, event }`) is a breaking change; it rides in the same release. A host that does not
-  forward gets no child events.
+  `#[non_exhaustive]`, so the new variant `Event::Child { agent, event }` is a breaking change; it rides in the same release. A recipe with a
+  sink (`Recipe::events`) gets each of its child's events wrapped with the child's session id; a recipe without one gets none. A `Status`
+  does not fold `Child` events: the child's tokens reach the parent through the pool, not through events.
 * **Run record.** Write-back intents and outcomes of a child go to the run record under the child's session id (`Records` is keyed by
   session), not the parent's.
 
