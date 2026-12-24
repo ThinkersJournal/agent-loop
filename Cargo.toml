@@ -23,7 +23,7 @@ base64 = "0.23.1"
 [dev-dependencies]
 rig-agent = { version = "0.47.2", features = ["test-utils"] }
 rig-core = { version = "0.47.2", features = ["test-utils"] }
-tokio = { version = "1.54.2", features = ["macros", "rt"] }
+tokio = { version = "1.55.0", features = ["macros", "rt"] }
 
 [features]
 # Records stored through PersistAnt (docs/RUN-RECORD.md). Off by default: it pulls in OpenDAL.
