@@ -4,7 +4,7 @@
 
 use agent_loop::{
     Capabilities, Driver, DriverError, End, MemoryStore, Model, ModelError, ModelRequest,
-    ModelStream, RunConfig, Spent, TokenCap, ToolDef, ToolHost, ToolOutcome,
+    ModelStream, RunConfig, Spent, TokenCap, ToolDef, ToolHost, ToolOutcome, WriteBackTool,
 };
 use rig_core::completion::Usage;
 use rig_core::test_utils::{MockCompletionModel, MockStreamEvent as E};
@@ -102,7 +102,10 @@ async fn open_takes_its_prompt_and_turn_limit_only_when_nothing_is_saved() {
     let mut r3 = d3.open("another prompt", 1).unwrap();
     assert!(r3.history_json().unwrap().contains("another prompt"));
     let out: Result<End, DriverError> = d3.drive(&mut r3).await;
-    assert!(out.is_err(), "a turn limit of 1 stops a run that needs three calls");
+    assert!(
+        out.is_err(),
+        "a turn limit of 1 stops a run that needs three calls"
+    );
 }
 
 #[test]
@@ -110,7 +113,13 @@ fn the_quickstart_example_runs_and_prints_its_scripted_answer() {
     // The README's `cargo run --example quickstart`, run the way the README says (cargo sets `CARGO` for tests).
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = std::process::Command::new(cargo)
-        .args(["run", "--locked", "--all-features", "--example", "quickstart"])
+        .args([
+            "run",
+            "--locked",
+            "--all-features",
+            "--example",
+            "quickstart",
+        ])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap();
@@ -118,4 +127,23 @@ fn the_quickstart_example_runs_and_prints_its_scripted_answer() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{:?}\n{err}", out.status);
     assert!(text.contains("It is 12:00."), "{text}");
+}
+
+/// `WriteBackTool` has exactly these fields and none of them is a record log: naming them all is a compile-time pin, so a
+/// new field (a log, say) stops this file building until the README sentence is changed with it.
+#[test]
+fn a_write_back_tool_has_these_fields_and_no_record_log() {
+    #[allow(dead_code)]
+    fn names_every_field<W, R, A, L>(t: WriteBackTool<W, R, A, L>) {
+        let WriteBackTool {
+            mode: _,
+            policy: _,
+            base: _,
+            work: _,
+            real: _,
+            approver: _,
+            ledger: _,
+            manifest_of: _,
+        } = t;
+    }
 }

@@ -21,10 +21,12 @@ Checked 2026-12-24 against the tree of branch `s2-follow-ups`. For the Sub-agent
 | `open`'s prompt and turn limit are used only when nothing is saved | `tests/readme_claims.rs::open_takes_its_prompt_and_turn_limit_only_when_nothing_is_saved` |
 | `cargo run --example quickstart` runs | `tests/readme_claims.rs::the_quickstart_example_runs_and_prints_its_scripted_answer` |
 | `FileStore` and `FileInbox` are removed | the two `compile_fail,E0432` doctests in `src/lib.rs` |
+| `ModelStream::from_rig` is how this crate builds a `ModelStream`; one cannot be built from a stream that is not rig's | the `compile_fail,E0603` doctest in `src/lib.rs` (the field is private) |
+| `WriteBackTool` takes no record log | `tests/readme_claims.rs::a_write_back_tool_has_these_fields_and_no_record_log` (a compile-time pin on its field list) |
 
 ## Sampled by hand (2026-12-24, tree `s2-follow-ups`)
 
-Each named test was run against a one-line hand-made mutant of the code it covers: anchor found exactly once, diff 1 line changed, the test FAILED, and the file was restored (diff empty afterwards). The first five are existing tests; the last four are the new ones, each also run green on the real tree first.
+Each named test was run against a one-line hand-made mutant of the code it covers: anchor found exactly once, diff 1 line changed, the test FAILED, and the file was restored (diff empty afterwards). The first five are existing tests; the rest are the new ones. The new ones ran green on the real tree in the full suite at the final head (see the PR).
 
 | Test | Mutant | Result |
 |---|---|---|
@@ -36,13 +38,13 @@ Each named test was run against a one-line hand-made mutant of the code it cover
 | `readme_claims::open_takes_its_prompt_and_turn_limit_only_when_nothing_is_saved` | `open` applies `max_turns` to a saved run | FAILED (a first version of this test let that mutant through; it now resumes for two more calls) |
 | `readme_claims::a_run_that_finishes_on_the_call_that_crosses_the_cap_is_not_stopped` | the run checks the cap when it is `Done` | FAILED |
 | the two `compile_fail` doctests | `pub struct FileStore;` and `pub struct FileInbox;` added to the crate | both FAILED |
-| `the_quickstart_example_runs_and_prints_its_scripted_answer` | not mutated: it runs `cargo run --example quickstart` and checks the printed answer | no known-bad |
+| `readme_claims::the_quickstart_example_runs_and_prints_its_scripted_answer` | `examples/quickstart.rs` calls `ToolOutcome::okk` (does not exist) | FAILED: `E0599` while compiling the example |
+| `readme_claims::a_write_back_tool_has_these_fields_and_no_record_log` | `WriteBackTool` gains a field `records` | FAILED: `E0027`, the test's pattern does not mention it |
+| the `compile_fail,E0603` doctest on `ModelStream` | the field is made `pub` | FAILED |
 
-## Claims still with no test
+## Claims stated, not tested
 
-- Saved sessions are engine-specific: a design statement (the README says so).
-- Power-cut survival on ext4 and NTFS, and macOS being unverified: evidence from PersistAnt's own runs, not from a test here.
-- `ModelStream::from_rig` is how this crate builds a `ModelStream`: a statement about the type's constructors; every test and example uses it.
-- `WriteBackTool` takes no record log: a statement about its fields; `examples/writeback.rs` builds it by struct literal, and CI compiles that.
+- Saved sessions are engine-specific: stated, not tested (a design statement; the README says so).
+- Power-cut survival on ext4 and NTFS, and macOS being unverified: stated, not tested here; the evidence is PersistAnt's own runs.
 
-Counted (2026-12-24): 21 claims; 17 with a named test; 4 with none found. Of the 17, 5 existing tests and 3 new ones were sampled as above; the quickstart test has no known-bad.
+Counted (2026-12-24): 21 claims; 19 with a named test; 2 stated, not tested. The 5 existing tests and all 6 new pins above were each shown failing against a hand-made break; the other 8 named tests in the table were not sampled (assertions not read).

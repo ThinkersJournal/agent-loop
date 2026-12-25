@@ -99,6 +99,13 @@
 //! ```compile_fail,E0432
 //! use agent_loop::FileInbox;
 //! ```
+//!
+//! A [`ModelStream`] is built with `ModelStream::from_rig`; its field is private, so a stream that is not rig's cannot be
+//! wrapped by naming the type:
+//!
+//! ```compile_fail,E0603
+//! let _ = agent_loop::ModelStream(todo!());
+//! ```
 
 mod antspawn;
 mod argtext;
