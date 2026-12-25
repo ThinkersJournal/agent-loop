@@ -49,6 +49,7 @@ Ruled by CireSnave 2026-11-06 (board 373 Q2), verbatim: *"373: B1 and B2.  I'd l
 | S2 | Sub-agents: `SubAgentTool`, `SpendPool` and `PooledCap` (size M) | in progress: `SpendPool`/`PooledCap` (replace the design's `Driver::add_spent`, which a tool cannot call) written with tests; `SubAgentTool` next; shares a release with W14 (`LedgerLine.agent`) | tests first: a child's answer is the tool outcome; a restart after the child finished does not run it again; a child at a cap smaller than the parent's stops at it and the parent's total includes it; no child approval path exists | `cargo test --test subagent` (not written) |
 | S3 | `HookChain`: run several hooks in order, first `Deny` or stop wins (size S) | open, needed by S2 | `Driver::set_hook` takes one `Hook` today | `cargo test --test hookchain` (not written) |
 | S4 | Concurrent tool calls in one step, then `agent_start`/`agent_wait` (size M) | open, blocked: needs a driver change; not designed past `docs/SUBAGENTS.md` section 2 | the driver awaits each call of a step in order | not written |
+| D1 | Re-read the newest `rig-core`/`rig-agent` (size S) | open, opened 2026-12-25: stable is 0.47.2; 0.48.0-rc.3 exists and is not taken while a stable exists (pm-ants ruling) | re-read crates.io on or after 2027-01-01 and when 0.48.0 is released; take it in the next window PR (a pre-1.0 major: Breaking) |
 
 ## README headline claims
 
