@@ -113,14 +113,14 @@ impl<'a> Driver<'a> {
                     let tools = self.host.defs();
                     let caps = self.caps;
                     let prepared = match prepare_request(
-                        &self.spec, &caps, &history, tools.clone(), run.output_tool_name(), patch.as_ref(),
+                        &self.spec, &caps, prompt.clone(), &history, tools.clone(), run.output_tool_name(), patch.as_ref(),
                     ) {
                         Ok(p) => p,
                         Err(e) => return End::Err(format!("prepare: {e}")),
                     };
-                    run.advertise_tools(turn, prepared.tools.clone());
+                    run.advertise_tools(turn, tools.clone());
                     let policy = prepared.policy.clone();
-                    let request: CompletionRequest = prepared.apply(CompletionRequest::new(prompt));
+                    let request: CompletionRequest = prepared.request;
                     self.trace.push(format!("sent request with {} chat_history messages", request.chat_history.len()));
                     let mut stream = match (self.open)(request) {
                         Ok(s) => s,

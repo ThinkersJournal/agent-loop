@@ -224,7 +224,7 @@ pub async fn item2c() {
     // Hook: rebuild the request transcript from the committed messages plus every `host.inject` aside.
     d.splice = Some(Box::new(|run: &AgentRun| {
         let mut v: Vec<std::sync::Arc<Message>> = run.messages().to_vec();
-        let mut asides: Vec<&Aside> = run.entries_of("host.inject").collect();
+        let mut asides: Vec<&Aside> = run.entries().iter().filter(|a| a.kind == "host.inject").collect();
         asides.sort_by_key(|a| a.value["at"].as_u64().unwrap_or(0));
         for (n, a) in asides.iter().enumerate() {
             let at = (a.value["at"].as_u64().unwrap_or(0) as usize + n).min(v.len());
@@ -251,7 +251,7 @@ pub async fn item2c() {
     let mut d2 = Driver::new(m2, spec(4), &mut host2);
     d2.splice = Some(Box::new(|run: &AgentRun| {
         let mut v: Vec<std::sync::Arc<Message>> = run.messages().to_vec();
-        let asides: Vec<&Aside> = run.entries_of("host.inject").collect();
+        let asides: Vec<&Aside> = run.entries().iter().filter(|a| a.kind == "host.inject").collect();
         for (n, a) in asides.iter().enumerate() {
             let at = (a.value["at"].as_u64().unwrap_or(0) as usize + n).min(v.len());
             v.insert(at, std::sync::Arc::new(Message::user(a.value["text"].as_str().unwrap_or(""))));
