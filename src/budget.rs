@@ -186,41 +186,6 @@ impl<P: BudgetPolicy> BudgetPolicy for PooledCap<P> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Poison `pool`'s lock the way a panicking tool would: a thread panics while holding it.
-    fn poison(pool: &SpendPool) {
-        let p = pool.clone();
-        let _ = std::thread::spawn(move || {
-            let _guard = p.0.lock().unwrap();
-            panic!("a tool panicked while holding the pool");
-        })
-        .join();
-    }
-
-    #[test]
-    fn a_poisoned_pool_stops_the_run_and_does_not_read_as_zero() {
-        let pool = SpendPool::new();
-        poison(&pool);
-        assert_eq!(pool.spent(), Err(PoolPoisoned));
-        assert_eq!(pool.add(&Spent::default()), Err(PoolPoisoned));
-        let mut cap = PooledCap::new(crate::TokenCap::new(1_000_000), pool);
-        assert!(matches!(
-            cap.check(&Spent::default()),
-            BudgetDecision::Stop(why) if why.contains("poisoned")
-        ));
-    }
-
-    #[test]
-    fn a_pool_that_was_never_poisoned_does_not_stop_the_run() {
-        // The control for the test above: the same cap and spend with a healthy pool.
-        let mut cap = PooledCap::new(crate::TokenCap::new(1_000_000), SpendPool::new());
-        assert_eq!(cap.check(&Spent::default()), BudgetDecision::Continue);
-    }
-}
-
 /// What a policy decides at a model-call boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BudgetDecision {
@@ -269,5 +234,40 @@ impl BudgetPolicy for TokenCap {
         } else {
             BudgetDecision::Continue
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Poison `pool`'s lock the way a panicking tool would: a thread panics while holding it.
+    fn poison(pool: &SpendPool) {
+        let p = pool.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = p.0.lock().unwrap();
+            panic!("a tool panicked while holding the pool");
+        })
+        .join();
+    }
+
+    #[test]
+    fn a_poisoned_pool_stops_the_run_and_does_not_read_as_zero() {
+        let pool = SpendPool::new();
+        poison(&pool);
+        assert_eq!(pool.spent(), Err(PoolPoisoned));
+        assert_eq!(pool.add(&Spent::default()), Err(PoolPoisoned));
+        let mut cap = PooledCap::new(crate::TokenCap::new(1_000_000), pool);
+        assert!(matches!(
+            cap.check(&Spent::default()),
+            BudgetDecision::Stop(why) if why.contains("poisoned")
+        ));
+    }
+
+    #[test]
+    fn a_pool_that_was_never_poisoned_does_not_stop_the_run() {
+        // The control for the test above: the same cap and spend with a healthy pool.
+        let mut cap = PooledCap::new(crate::TokenCap::new(1_000_000), SpendPool::new());
+        assert_eq!(cap.check(&Spent::default()), BudgetDecision::Continue);
     }
 }
