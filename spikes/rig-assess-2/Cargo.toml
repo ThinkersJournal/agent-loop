@@ -7,8 +7,8 @@ publish = false
 [workspace]
 
 [dependencies]
-rig-agent = { version = "0.47.2", features = ["test-utils"] }
-rig-core = { version = "0.47.2", features = ["test-utils", "reqwest"] }
+rig-agent = { version = "0.46.0", features = ["test-utils"] }
+rig-core = { version = "0.46.0", features = ["test-utils", "reqwest"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 futures = "0.3"

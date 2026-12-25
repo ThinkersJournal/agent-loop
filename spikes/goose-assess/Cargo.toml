@@ -17,3 +17,5 @@ tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
 futures = "0.3"
 goose-providers = "0.1.0-alpha.15"
+# goose-provider-types alpha.15 calls chrono::Utc::now but does not enable chrono's `clock` feature itself.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
