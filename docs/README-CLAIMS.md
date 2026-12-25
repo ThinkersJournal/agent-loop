@@ -1,0 +1,50 @@
+# README claims and the tests behind them (outside the Sub-agents paragraph)
+
+Checked 2026-12-24 against the tree of branch `s2-follow-ups`. For the Sub-agents paragraph see the table in `docs/SUBAGENTS.md`. A test named here is the one that fails if the sentence stops being true; it is not a proof of the whole sentence. A claim with no test says so. **Assertions not read** beyond the five sampled below: a name here was checked to exist under `tests/`, nothing more.
+
+| README claim | Test |
+|---|---|
+| `open`'s `max_turns` is the run's turn limit | `tests/maxturns.rs::the_open_argument_is_the_limit` |
+| a cap stops a run at a boundary, saved and resumable, and the host carries the total into a new driver | `tests/budget.rs::a_token_cap_stops_the_run_at_a_boundary_and_it_resumes_with_the_carried_total` |
+| a cap counts input plus output, or a reported total | `tests/budget.rs::input_and_output_only_hit_the_cap`, `a_provider_that_reports_only_a_total_hits_the_cap`, `with_all_three_input_plus_output_wins_even_when_the_total_disagrees`, `one_counter_and_a_larger_total_counts_the_total` |
+| a capped run stops after the first response that reports no usage (`StopReason::UsageUnreported`) | `tests/budget.rs::a_capped_run_stops_after_the_first_response_that_reports_no_usage` |
+| `allow_unreported_usage` keeps it running | `tests/budget.rs::the_named_opt_out_keeps_a_capped_run_going_without_usage` |
+| a driver stops and resumes from a saved session | `tests/blob_store.rs::a_driver_stops_and_resumes_from_a_blob_store`, `tests/mock_loop.rs::resume_after_crash_matches_uninterrupted_run` |
+| a damaged claim fails closed until `BlobStore::clear_torn` | `tests/blob_store.rs::a_damaged_newest_snapshot_falls_back_and_a_damaged_claim_fails_closed_until_cleared`, `a_snapshot_damaged_on_disk_falls_back_and_can_be_cleared` |
+| a damaged inbox message is skipped and listed | `tests/blob_inbox.rs::a_damaged_message_is_skipped_and_listed_and_its_id_is_not_reused` |
+| `save_journal`/`load_journal` keep one hash-checked blob per sequence number | `tests/blob_store.rs::the_journal_is_kept_per_sequence_the_newest_two_survive_and_a_damaged_one_is_skipped` |
+| a damaged record is reported torn, never trusted | `tests/records.rs::a_torn_value_is_reported_and_never_trusted`, `a_value_damaged_on_disk_is_reported_torn` |
+| a lost final record cannot be detected | `tests/records.rs::a_missing_record_in_the_middle_is_a_gap_and_a_lost_last_one_is_not_detectable` |
+| only a backend meeting `durable_records_needs()` gives records the durable guarantee; one that does not declare it fails | `tests/records.rs::only_fs_durable_meets_the_durable_needs_and_round_trips`, `a_store_that_does_not_declare_the_needs_fails_instead_of_losing_records` |
+| `RecordedWriteBackTool` is offered exactly when the plain tool is, records declines, and tells the model when a record cannot be written | `tests/recorded_tool.rs::it_is_offered_exactly_when_the_plain_tool_is`, `a_declined_call_is_an_error_result_and_is_recorded`, `if_the_intent_cannot_be_recorded_the_model_is_told_and_nothing_is_written` |
+| a run that finishes on the call that crosses the cap is not stopped | `tests/readme_claims.rs::a_run_that_finishes_on_the_call_that_crosses_the_cap_is_not_stopped` |
+| `open`'s prompt and turn limit are used only when nothing is saved | `tests/readme_claims.rs::open_takes_its_prompt_and_turn_limit_only_when_nothing_is_saved` |
+| `cargo run --example quickstart` runs | `tests/readme_claims.rs::the_quickstart_example_runs_and_prints_its_scripted_answer` |
+| `FileStore` and `FileInbox` are removed | the two `compile_fail,E0432` doctests in `src/lib.rs` |
+| `ModelStream::from_rig` is how this crate builds a `ModelStream`; one cannot be built from a stream that is not rig's | the `compile_fail,E0603` doctest in `src/lib.rs` (the field is private) |
+| `WriteBackTool` takes no record log | `tests/readme_claims.rs::a_write_back_tool_has_these_fields_and_no_record_log` (a compile-time pin on its field list) |
+
+## Sampled by hand (2026-12-24, tree `s2-follow-ups`)
+
+Each named test was run against a one-line hand-made mutant of the code it covers: anchor found exactly once, diff 1 line changed, the test FAILED, and the file was restored (diff empty afterwards). The first five are existing tests; the rest are the new ones. The new ones ran green on the real tree in the full suite at the final head (see the PR).
+
+| Test | Mutant | Result |
+|---|---|---|
+| `maxturns::the_open_argument_is_the_limit` | `open` adds 1 to `max_turns` | FAILED |
+| `budget::a_capped_run_stops_after_the_first_response_that_reports_no_usage` | the unreported-usage stop is switched off | FAILED |
+| `records::a_torn_value_is_reported_and_never_trusted` | a torn value is dropped from `torn` | FAILED |
+| `recorded_tool::it_is_offered_exactly_when_the_plain_tool_is` | the offer test compares against `Ask` instead of `Deny` | FAILED |
+| `blob_store::a_damaged_newest_snapshot_falls_back_and_a_damaged_claim_fails_closed_until_cleared` | `clear_torn` picks the newest unverified file | FAILED |
+| `readme_claims::open_takes_its_prompt_and_turn_limit_only_when_nothing_is_saved` | `open` applies `max_turns` to a saved run | FAILED (a first version of this test let that mutant through; it now resumes for two more calls) |
+| `readme_claims::a_run_that_finishes_on_the_call_that_crosses_the_cap_is_not_stopped` | the run checks the cap when it is `Done` | FAILED |
+| the two `compile_fail` doctests | `pub struct FileStore;` and `pub struct FileInbox;` added to the crate | both FAILED |
+| `readme_claims::the_quickstart_example_runs_and_prints_its_scripted_answer` | `examples/quickstart.rs` calls `ToolOutcome::okk` (does not exist) | FAILED: `E0599` while compiling the example |
+| `readme_claims::a_write_back_tool_has_these_fields_and_no_record_log` | `WriteBackTool` gains a field `records` | FAILED: `E0027`, the test's pattern does not mention it |
+| the `compile_fail,E0603` doctest on `ModelStream` | the field is made `pub` | FAILED |
+
+## Claims stated, not tested
+
+- Saved sessions are engine-specific: stated, not tested (a design statement; the README says so).
+- Power-cut survival on ext4 and NTFS, and macOS being unverified: stated, not tested here; the evidence is PersistAnt's own runs.
+
+Counted (2026-12-24): 21 claims; 19 with a named test; 2 stated, not tested. The 5 existing tests and all 6 new pins above were each shown failing against a hand-made break; the other 8 named tests in the table were not sampled (assertions not read).

@@ -89,6 +89,23 @@
 //! The run handle ([`Run`]), [`RunConfig`], [`ToolDef`], [`Capabilities`], [`Message`], [`ModelRequest`],
 //! [`ModelStream`] and [`ModelError`] are this crate's own types; rig-core's types show only in the conversions a
 //! rig-backed `Model` calls. A saved session belongs to the engine that wrote it: a different engine cannot resume it.
+//!
+//! `FileStore` and `FileInbox` are not in this crate; naming either is a compile error:
+//!
+//! ```compile_fail,E0432
+//! use agent_loop::FileStore;
+//! ```
+//!
+//! ```compile_fail,E0432
+//! use agent_loop::FileInbox;
+//! ```
+//!
+//! A [`ModelStream`] is built with `ModelStream::from_rig`; its field is private, so a stream that is not rig's cannot be
+//! wrapped by naming the type:
+//!
+//! ```compile_fail,E0603
+//! let _ = agent_loop::ModelStream(todo!());
+//! ```
 
 mod antspawn;
 mod argtext;

@@ -143,3 +143,21 @@ What remains is the same set being sent twice in one record session. S2 closes t
 only were read, not its code, so nothing here is borrowed from it); `src/driver.rs` (`open`, `drive`, `set_budget`, `spent`, `set_hook`, the
 `CallTools` step); `src/journal.rs`; `src/budget.rs`; `src/hook.rs`; `src/writeback.rs` (`WritePolicy`, `Approver`, `Ledger`,
 `LedgerLine`); `src/stagedwriteback.rs`; `src/events.rs`; `ROADMAP.md` W14.
+
+## README claims and the tests behind them
+
+Each behaviour sentence of the README's **Sub-agents** paragraph, with the test that fails if it stops being true (checked against the code at the commit that adds this table; a test named here is not a proof of the whole sentence).
+
+| README sentence | Test |
+|---|---|
+| `agent_run` runs a second `Driver` and returns its answer as the tool outcome; the session is `<parent>/<call id>` | `tests/subagent.rs::the_childs_answer_is_the_tool_outcome_and_its_session_is_parent_slash_call_id` |
+| the model chooses only the task and the role; an unknown role, wrong tool name or missing argument is an error and starts nothing | `tests/subagent.rs::an_unknown_role_a_wrong_tool_and_missing_arguments_are_errors_and_no_child_runs` |
+| a repeated call over the same store resumes the saved child | `tests/subagent.rs::a_repeated_call_over_the_same_session_resumes_the_saved_child` |
+| a child's cap is the smaller of its recipe's and what the parent has left | `tests/subagent.rs::a_childs_cap_shrinks_to_what_the_parent_has_left`, `a_recipe_cap_below_what_the_parent_has_left_still_applies` |
+| a parent with nothing left declines the call without starting a child | `tests/subagent.rs::a_parent_with_nothing_left_declines_the_child_without_starting_it` |
+| a child's spend reaches the pool once and counts toward the parent's cap | `tests/subagent.rs::what_the_child_spent_reaches_the_pool_once`, `a_parent_capped_through_the_pool_stops_after_its_children_spend` |
+| a child's own `agent_run` is refused unless `with_max_depth` is raised (default 1) | `tests/subagent_depth.rs::a_tool_one_level_down_is_refused_with_the_default_limit_and_starts_nothing`, `a_raised_limit_allows_exactly_that_many_levels` |
+| a declined child write-back is an error for the parent that carries the answer, with a counting ledger | `tests/subagent_decline.rs::a_declined_write_back_is_an_error_for_the_parent_that_still_carries_the_childs_answer`, `a_recipe_with_no_counter_reports_the_childs_answer_as_it_is` |
+| a recipe with an event sink sends its child's events wrapped as `Event::Child` | `tests/subagent_events.rs::a_childs_events_reach_the_sink_wrapped_with_its_session_id`, `with_no_sink_on_the_recipe_the_parents_stream_has_no_child_events` |
+| `AgentLedger` names the child's session on each audit line | `tests/ledger_agent.rs::the_agent_ledger_stamps_every_line_with_its_agent_and_passes_the_rest_through` |
+

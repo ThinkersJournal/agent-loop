@@ -327,3 +327,14 @@ Four hand-made mutants on the branch `sub-agents` (`cargo test --all-features --
 | events pass to the sink without the `Child` wrapper | the same three as the sink-never-installed mutant |
 
 In all four the no-sink control test passes, so the failures come from the mutated line, not from a test that fails on its own.
+
+## `src/subagent.rs` and `src/budget.rs`, whole files (2026-12-23, cargo-mutants 27.1.0)
+
+Tree at `0d13591`, `cargo mutants --file src/subagent.rs --file src/budget.rs -j 1 --all-features`: 53 mutants listed (53 lines of `--list`), **42 caught, 1 missed, 10 unviable, 0 timeouts**, exit code 2 (a mutant was missed), 38 minutes.
+
+| File | Caught | Missed | Unviable |
+|---|---|---|---|
+| `src/subagent.rs` | 15 | 1 | 6 |
+| `src/budget.rs` | 27 | 0 | 4 |
+
+The one miss was `src/subagent.rs:233:12: delete ! in <impl ToolHost for SubAgentTool<M,T,S,F>>::definitions`, the roles text of the tool description. `the_roles_text_is_added_to_the_tools_description_and_only_when_given` in `tests/subagent.rs` closes it: with the real code `--test subagent` passes 12 of 12; with the hand-applied mutant (`if !self.roles.is_empty()` to `if self.roles.is_empty()`, 1 insertion and 1 deletion, restored afterwards) it passes 11 and fails that one test. That second result is a hand-made rerun of the one mutant, not a new whole-file run.

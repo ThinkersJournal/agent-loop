@@ -7,8 +7,8 @@
 # no network, no key). The antspawn source is fetched at the PINNED commit below, built here, and its `spawn.exe` path
 # is given to the test as AGENT_LOOP_LIVE_SPAWN. The job passes only if cargo reports exactly one passed test.
 # WHAT IT DOES NOT COVER: bind mode, Linux, macOS (W12). Move SPAWN_COMMIT deliberately; it is not "latest main".
-# STATE: until this job has run green once, the test keeps its #[ignore]; the runner label below needs the runner to be
-# registered for this repo (5.1h: per repo).
+# STATE: run 51527528631 passed on 2026-12-24 (antspawn a18161e6). The GitHub test job skips this one test by name (ci.yml);
+# the runner label below needs the runner to be registered for this repo (5.1h: per repo).
 name: live-spawn
 
 on:
@@ -21,8 +21,12 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
-  # antspawn at ThinkersJournal/antspawn main when this file was written.
-  SPAWN_COMMIT: 4c0c0ff24fd9d06ae4fbd5f4235969197ee79a48
+  # antspawn at ThinkersJournal/antspawn main a18161e6 (antspawn#161 merged: account, task and root env names).
+  SPAWN_COMMIT: a18161e684161b0f4235a974901471f9f1b86e66
+  # agent-loop's own antspawn account, task and root (the elevated step ran 2026-12-24; antspawn's answer: the live account is not ours to read).
+  ANTSPAWN_ACCOUNT: antspawn-run-al
+  ANTSPAWN_TASK: AntSpawnRunnerAl
+  ANTSPAWN_ROOT: C:\ProgramData\antspawn-al
 
 jobs:
   live-spawn:
@@ -62,13 +66,13 @@ jobs:
           cargo build --locked --release --bin spawn
           if ($LASTEXITCODE -ne 0) { throw "building spawn failed ($LASTEXITCODE)" }
 
-      - name: cargo test --ignored (the live test; exactly one must pass)
+      - name: cargo test (the live test; exactly one must pass)
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
           $env:AGENT_LOOP_LIVE_SPAWN = Join-Path $PWD 'antspawn/target/release/spawn.exe'
           if (-not (Test-Path $env:AGENT_LOOP_LIVE_SPAWN)) { throw "spawn.exe was not built at $env:AGENT_LOOP_LIVE_SPAWN" }
-          $out = cargo test --locked --all-features --test antspawn_live -- --ignored --nocapture 2>&1 | Out-String
+          $out = cargo test --locked --all-features --test antspawn_live -- --nocapture 2>&1 | Out-String
           $out
           if ($LASTEXITCODE -ne 0) { throw "cargo test exit $LASTEXITCODE" }
           if ($out -notmatch 'test result: ok\. 1 passed; 0 failed') { throw "expected exactly one passed test" }
