@@ -48,6 +48,23 @@ pub trait ToolHost {
         name: &str,
         args: &serde_json::Value,
     ) -> impl Future<Output = ToolOutcome>;
+
+    /// Run one call without `&mut self`, so several calls of one step can be in flight together (`docs/CONCURRENT-CALLS.md`).
+    /// The default returns `None`: this host runs its calls one at a time through [`call`](Self::call), in order.
+    ///
+    /// A host that returns `Some` for a call must do nothing until the future is polled: the driver asks once, before any hook
+    /// has run, to learn whether the host shares calls (that future is dropped unpolled), and asks again for each call with its
+    /// final arguments. When a step has two or more calls and the host returns `Some` for the first, the driver runs every
+    /// allowed call of the step together; hooks, events and the recorded answers stay in call order. If it then gets `None` for
+    /// one of them, it runs the allowed calls one at a time through `call`.
+    fn call_shared(
+        &self,
+        _id: &str,
+        _name: &str,
+        _args: &serde_json::Value,
+    ) -> Option<impl Future<Output = ToolOutcome>> {
+        None::<std::future::Ready<ToolOutcome>>
+    }
 }
 
 #[derive(Debug)]
@@ -471,6 +488,134 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
     }
 
     /// Persist the run. Called at every step boundary; before any tool executes (write-ahead).
+    /// Whether this step's calls can run together: all are plain calls and the host offers a shared future for the first.
+    fn calls_can_share(&self, calls: &[PendingToolCall]) -> bool {
+        if !calls
+            .iter()
+            .all(|c| matches!(c, PendingToolCall::Execute(_)))
+        {
+            return false;
+        }
+        match &calls[0] {
+            PendingToolCall::Execute(c) => self
+                .tools
+                .call_shared(&c.id().to_string(), c.name().as_str(), &c.arguments())
+                .is_some(),
+            _ => false,
+        }
+    }
+
+    /// One step's calls with the host's shared futures in flight together. Hooks, events and answers stay in call order: every
+    /// `before_tool` runs first, in order; the allowed calls then run together; `after_tool`, `ToolFinished`, the answer and the
+    /// snapshot follow, one call at a time, in order.
+    async fn call_tools_together(
+        &mut self,
+        run: &mut AgentRun,
+        calls: Vec<PendingToolCall>,
+    ) -> Result<(), DriverError> {
+        struct Planned {
+            id: String,
+            name: String,
+            args: serde_json::Value,
+            denied: Option<String>,
+        }
+        let malformed = || DriverError::Run("malformed tool call (not handled in slice 1)".into());
+        let mut planned = Vec::with_capacity(calls.len());
+        for call in &calls {
+            let PendingToolCall::Execute(c) = call else {
+                return Err(malformed());
+            };
+            let id = c.id().to_string();
+            let name = c.name().as_str().to_string();
+            let args = c.arguments();
+            self.emit(Event::ToolStarted {
+                id: id.clone(),
+                name: name.clone(),
+            });
+            let decision = match &mut self.hook {
+                Some(h) => h.before_tool(ToolCall {
+                    id: &id,
+                    name: &name,
+                    args: &args,
+                }),
+                None => ToolDecision::Allow,
+            };
+            let (args, denied) = match decision {
+                ToolDecision::Deny(why) => (args, Some(why)),
+                ToolDecision::Patch(v) => (v, None),
+                ToolDecision::Allow => (args, None),
+            };
+            planned.push(Planned {
+                id,
+                name,
+                args,
+                denied,
+            });
+        }
+        let shared = {
+            let mut futs = Vec::new();
+            let mut all = true;
+            for p in planned.iter().filter(|p| p.denied.is_none()) {
+                match self.tools.call_shared(&p.id, &p.name, &p.args) {
+                    Some(f) => futs.push(f),
+                    None => {
+                        all = false;
+                        break;
+                    }
+                }
+            }
+            if all {
+                Some(futures::future::join_all(futs).await)
+            } else {
+                None
+            }
+        };
+        let outs = match shared {
+            Some(v) => v,
+            None => {
+                let mut v = Vec::new();
+                for p in planned.iter().filter(|p| p.denied.is_none()) {
+                    v.push(self.tools.call(&p.id, &p.name, &p.args).await);
+                }
+                v
+            }
+        };
+        let mut outs = outs.into_iter();
+        for (call, p) in calls.into_iter().zip(planned) {
+            let PendingToolCall::Execute(c) = call else {
+                return Err(malformed());
+            };
+            let out = match p.denied {
+                Some(why) => ToolOutcome::error(format!("denied: {why}")),
+                None => {
+                    let out = outs.next().expect("one outcome per allowed call");
+                    let call = ToolCall {
+                        id: &p.id,
+                        name: &p.name,
+                        args: &p.args,
+                    };
+                    match &mut self.hook {
+                        Some(h) => h.after_tool(call, &out).unwrap_or(out),
+                        None => out,
+                    }
+                }
+            };
+            self.emit(Event::ToolFinished {
+                id: p.id,
+                is_error: out.is_error,
+            });
+            let result = if out.is_error {
+                ToolResult::failed(ToolExecutionError::new(ToolErrorKind::Other, out.text))
+            } else {
+                ToolResult::success(ToolOutput::text(out.text))
+            };
+            run.answer(c.answer(result))
+                .map_err(|e| rerr("answer", &e))?;
+            self.snapshot(run)?;
+        }
+        Ok(())
+    }
+
     fn snapshot(&mut self, run: &AgentRun) -> Result<(), DriverError> {
         let json = serde_json::to_string(run).map_err(|e| DriverError::Snapshot(e.to_string()))?;
         self.seq = self.store.save(&self.session, self.seq, &json)?;
@@ -612,6 +757,10 @@ impl<M: Model, T: ToolHost, S: SessionStore> Driver<M, T, S> {
                 AgentRunStep::CallTools { calls } => {
                     // Write-ahead: the model's reply is durable before the first side effect.
                     self.snapshot(run)?;
+                    if calls.len() > 1 && self.calls_can_share(&calls) {
+                        self.call_tools_together(run, calls).await?;
+                        continue;
+                    }
                     for call in calls {
                         match call {
                             PendingToolCall::Execute(c) => {
