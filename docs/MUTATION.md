@@ -373,3 +373,15 @@ Run with `cargo test --locked --all-features --test concurrent_calls`; each anch
 | the probe says the host does not share | `two_calls_in_one_step_overlap`, `a_hook_deny_on_one_call_does_not_stop_the_other`, `answers_and_events_are_in_call_order_whichever_finishes_first` |
 
 Not covered by a test: the fall-back when the host returns a shared future for the first call and `None` for a later one (the allowed calls then run one at a time through `call`).
+
+## `SpendPool::reserve` and `Slice` in `src/budget.rs` and `src/subagent.rs` (2026-12-26, hand-made mutants at `2e8a3f9`)
+
+Run with `cargo test --locked --all-features --test spend_slices`; each anchor count 1, 1-line diff, restore diff empty. Control: the unmutated tree passes all 8 tests. Hand-picked, not a cargo-mutants run.
+
+| Mutant | Tests that failed |
+|---|---|
+| a slice is never held (`reserved` is not raised) | `a_sibling_sees_only_what_is_left_of_the_first_slice`, `settle_adds_what_was_spent_and_returns_the_unused_part_in_one_step`, `two_children_together_spend_at_most_the_parent_remainder_and_one_call` |
+| `settle` does not release the slice | `settle_adds_what_was_spent_and_returns_the_unused_part_in_one_step`, `children_one_after_the_other_see_the_same_remainder_as_before_slices` |
+| a dropped slice charges nothing | `a_slice_dropped_without_settle_is_charged_whole`, `a_slice_is_the_smaller_of_the_recipe_cap_and_what_is_left` |
+| the child's cap ignores its slice (`cap = token_cap`) | `two_children_in_order_stay_within_the_remainder_and_one_call` only: the concurrent test still passes, because the second child is refused by the reservation alone |
+| a slice that holds nothing is charged zero on drop (a bug this branch had and the pool test caught) | `a_pool_with_no_cap_holds_nothing_and_limits_nothing` |
