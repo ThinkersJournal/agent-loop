@@ -23,6 +23,11 @@ Checked 2026-12-24 against the tree of branch `s2-follow-ups`. For the Sub-agent
 | `FileStore` and `FileInbox` are removed | the two `compile_fail,E0432` doctests in `src/lib.rs` |
 | `ModelStream::from_rig` is how this crate builds a `ModelStream`; one cannot be built from a stream that is not rig's | the `compile_fail,E0603` doctest in `src/lib.rs` (the field is private) |
 | `WriteBackTool` takes no record log | `tests/readme_claims.rs::a_write_back_tool_has_these_fields_and_no_record_log` (a compile-time pin on its field list) |
+| `HookChain` asks hooks in order; the first deny or stop wins | `tests/hookchain.rs` (10 tests; 6 hand mutants in `docs/MUTATION.md`) |
+| `PathPolicy::from_toml` and `CommandPolicy::from_toml` build hooks | `tests/pathpolicy.rs`, `tests/commandpolicy.rs` |
+| `EventLog::events()` is a `Vec<Event>`; `Event` is `Debug` and `Clone` | `tests/readme_claims.rs::an_event_log_returns_a_vec_of_debug_clone_events` (a compile pin) |
+| `with_max_depth(n)` and `.at_depth(d)` refuse a call at `depth >= max_depth`; default `max_depth` 1 | `tests/subagent_depth.rs` |
+| `examples/writeback.rs` and the `Approver` signature | `cargo clippy --all-targets --examples` builds the example; the `Approver` impl in it is the signature |
 
 ## Sampled by hand (2026-12-24, tree `s2-follow-ups`)
 
@@ -48,3 +53,5 @@ Each named test was run against a one-line hand-made mutant of the code it cover
 - Power-cut survival on ext4 and NTFS, and macOS being unverified: stated, not tested here; the evidence is PersistAnt's own runs.
 
 Counted (2026-12-24): 21 claims; 19 with a named test; 2 stated, not tested. The 5 existing tests and all 6 new pins above were each shown failing against a hand-made break; the other 8 named tests in the table were not sampled (assertions not read).
+
+Added 2026-12-26 after reader round 1 of `README.md` at `b4379bb` (CLEAR=2 HINTED=3 MISSING=2): 5 claims (the 5 rows above `WriteBackTool takes no record log`'s successors), each with a named test or build; the new compile pin is not yet hand-broken. The reader's open gap that is not fixed: the README does not say that a tool call whose answer was saved is not run again on resume, because no test pins it yet.
