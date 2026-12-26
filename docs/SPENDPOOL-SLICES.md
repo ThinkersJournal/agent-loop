@@ -1,6 +1,6 @@
 # `SpendPool` slices: a child's budget when children run together (design, not built)
 
-Status: design only. Needed before `SubAgentTool` can implement `ToolHost::call_shared` (`docs/CONCURRENT-CALLS.md`). No test below is written yet.
+Status: built (`SpendPool::reserve`, `Slice`; tests in `tests/spend_slices.rs`). `SubAgentTool` takes a slice and implements `ToolHost::call_shared` (`docs/CONCURRENT-CALLS.md`, `tests/subagent_shared.rs`).
 
 ## The problem
 

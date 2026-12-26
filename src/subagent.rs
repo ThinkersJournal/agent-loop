@@ -164,7 +164,7 @@ type Types<M, T, S> = PhantomData<fn() -> (M, T, S)>;
 pub struct SubAgentTool<M, T, S, F> {
     parent_session: String,
     pool: SpendPool,
-    recipes: F,
+    recipes: Mutex<F>,
     roles: String,
     depth: usize,
     max_depth: usize,
@@ -180,7 +180,7 @@ where
         Self {
             parent_session: parent_session.into(),
             pool,
-            recipes,
+            recipes: Mutex::new(recipes),
             roles: String::new(),
             depth: 0,
             max_depth: 1,
@@ -252,6 +252,33 @@ where
         if name != SUBAGENT_TOOL {
             return ToolOutcome::error(format!("unknown tool {name}"));
         }
+        self.run_agent(id, args).await
+    }
+
+    /// Calls of one step run together, each child over its own slice of the parent's pool.
+    fn call_shared(
+        &self,
+        id: &str,
+        name: &str,
+        args: &serde_json::Value,
+    ) -> Option<impl Future<Output = ToolOutcome>> {
+        if name != SUBAGENT_TOOL {
+            return None;
+        }
+        let (id, args) = (id.to_string(), args.clone());
+        Some(async move { self.run_agent(&id, &args).await })
+    }
+}
+
+impl<M, T, S, F> SubAgentTool<M, T, S, F>
+where
+    M: Model,
+    T: ToolHost,
+    S: SessionStore,
+    F: FnMut(&str, &str) -> Option<Recipe<M, T, S>>,
+{
+    /// One `agent_run` call, from `call` (one at a time) and from `call_shared` (several together).
+    async fn run_agent(&self, id: &str, args: &serde_json::Value) -> ToolOutcome {
         let (Some(task), Some(role)) = (
             args.get("task").and_then(|v| v.as_str()),
             args.get("role").and_then(|v| v.as_str()),
@@ -277,7 +304,11 @@ where
             );
         }
         let child_session = format!("{}/{id}", self.parent_session);
-        let Some(recipe) = (self.recipes)(role, &child_session) else {
+        let recipe = {
+            let mut recipes = self.recipes.lock().unwrap_or_else(|e| e.into_inner());
+            (*recipes)(role, &child_session)
+        };
+        let Some(recipe) = recipe else {
             return ToolOutcome::error(format!("unknown role {role}"));
         };
         let Recipe {
