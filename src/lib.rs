@@ -61,6 +61,7 @@
 //! (with a [`Status`] fold), a [`Hook`] that can stop a run or allow, patch or deny a tool call, a [`ContextPolicy`]
 //! (what each call sends), a summariser for dropped turns, and a token budget ([`TokenCap`], [`Spent`], [`StopReason`]).
 //! Ready-made hooks: [`PathPolicy`], [`CommandPolicy`], [`NetworkPolicy`], [`SecretPolicy`].
+//! To install several hooks, put them in a [`HookChain`]: it asks them in order, the first deny or stop wins.
 //!
 //! **Sandboxes.** [`AntSpawnSandbox`] runs commands in a `spawn` session over a copy of the project; changes are
 //! staged and reach the host only through an approved write-back. (`spawn` is the sandboxed-process runner of the
