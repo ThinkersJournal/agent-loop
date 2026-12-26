@@ -291,6 +291,18 @@ where
             declines,
             events,
         } = recipe;
+        // Take the child's slice now, so a sibling started meanwhile is sized from what is left of it (`docs/SPENDPOOL-SLICES.md`).
+        let slice = match self.pool.reserve(token_cap) {
+            Ok(slice) => slice,
+            Err(e) => {
+                return ToolOutcome::error(format!("the sub-agent was not started: {e}"));
+            }
+        };
+        if slice.amount() == Some(0) {
+            return ToolOutcome::error(
+                "the sub-agent was not started: the parent has no tokens left under its cap",
+            );
+        }
         let declined_before = declines.as_ref().map_or(0, DeclineCounter::count);
 
         let stopped = Arc::new(Mutex::new(None));
@@ -302,11 +314,8 @@ where
             });
         }
         driver.set_hook(Capture(stopped.clone()));
-        // The child's cap: its recipe's, or what the parent has left if that is less. Told to the child's pool so its own sub-agents are sized the same way.
-        let cap = match (token_cap, left) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        // The child's cap: its recipe's, or what the parent has left if that is less (the slice). Told to the child's pool so its own sub-agents are sized the same way.
+        let cap = slice.amount();
         let policy = match cap {
             Some(cap) => PooledCap::capped(cap, pool.clone()),
             None => PooledCap::new(TokenCap::new(u64::MAX), pool.clone()),
@@ -319,7 +328,7 @@ where
 
         // What the child spent (its own calls plus its own sub-agents') reaches the parent's pool once, whatever the ending.
         let own = driver.spent().unwrap_or_default();
-        let counted = pool.combined(&own).and_then(|total| self.pool.add(&total));
+        let counted = pool.combined(&own).and_then(|total| slice.settle(&total));
         if let Err(e) = counted {
             return ToolOutcome::error(format!("the sub-agent's spend could not be counted: {e}"));
         }
