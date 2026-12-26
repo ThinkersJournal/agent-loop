@@ -1,5 +1,7 @@
 # Rig assessment (spike 2): rig-agent 0.46.0 against our needs and standards
 
+> **Measured at rig 0.46.0.** The spikes now build on rig 0.47.2 (`spikes/rig-assess`: built, not run); every number below is the 0.46.0 reading and was not re-taken.
+
 PM [TASK] 2026-11-04: inspect Rig and judge it against our standards before any library ruling. **This note rules
 nothing.** Spike code: `spikes/rig-assess/` (throwaway, own workspace, `publish = false`, not a dependency of anything).
 Built with rustc 1.99.1 on Windows 11; `rig-agent` and `rig-core` 0.46.0 from crates.io, models are rig's own
