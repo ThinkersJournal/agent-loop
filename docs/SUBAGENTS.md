@@ -158,4 +158,6 @@ Each behaviour sentence of the README's **Sub-agents** paragraph, with the test 
 | a declined child write-back is an error for the parent that carries the answer, with a counting ledger | `tests/subagent_decline.rs::a_declined_write_back_is_an_error_for_the_parent_that_still_carries_the_childs_answer`, `a_recipe_with_no_counter_reports_the_childs_answer_as_it_is` |
 | a recipe with an event sink sends its child's events wrapped as `Event::Child` | `tests/subagent_events.rs::a_childs_events_reach_the_sink_wrapped_with_its_session_id`, `with_no_sink_on_the_recipe_the_parents_stream_has_no_child_events` |
 | `AgentLedger` names the child's session on each audit line | `tests/ledger_agent.rs::the_agent_ledger_stamps_every_line_with_its_agent_and_passes_the_rest_through` |
+| two `agent_run` calls in one step run together, each over its own slice of what the parent has left | `tests/subagent_shared.rs::two_sub_agent_calls_in_one_step_are_in_flight_together`, `the_second_child_is_cut_to_what_the_first_left_even_when_its_recipe_allows_more` |
+| a recipe with no `token_cap` takes the whole remainder and its sibling in the same step is declined | `tests/subagent_shared.rs::a_child_with_no_cap_of_its_own_takes_the_whole_remainder_and_its_sibling_is_declined` |
 
