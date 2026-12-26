@@ -15,7 +15,7 @@ sessions only. The traits `Model` and `ContextPolicy` still name rig-core types;
 them would cost and why that waits for a consumer.
 
 **Workspace records** (`docs/RUN-RECORD.md`): the log and its resume fold exist (`RecordLog`, `ResumeFacts`; PersistAnt storage behind the
-`persistant` feature), and `write_back_recorded` / `recover_unfinished` write and settle them, `check_resume` reads them at resume, and `RecordedWriteBackTool` is the write-back tool that keeps them (`WriteBackTool` takes no record log). The guarantee is *detect, not survive*: a
+`persistant` feature), and `write_back_recorded` / `recover_unfinished` write and settle them, `check_resume` reads them at resume, and `RecordedWriteBackTool` is the write-back tool that keeps them (`WriteBackTool` takes no record log): it is a struct literal with the same public fields as `WriteBackTool` plus `records: Arc<dyn Records>` (for tests and hosts that need no restart, `Arc::new(MemoryRecords::new(MemoryBlobs::new()))`; `RecordLog::new(blobs)` over any `KeyedBlobs` otherwise) and `session: String` (the session id the records belong to; `tests/recorded_tool.rs` builds one). The guarantee is *detect, not survive*: a
 record is stored through PersistAnt with a hash, so a record damaged by a crash or power cut is reported as torn, never trusted, but
 over PersistAnt `fs` a record is not promised to survive a power cut. On **Unix and Windows**, a host that opens a backend meeting
 `durable_records_needs()` (PersistAnt 0.29.6's `fs-durable`) and passes it to `RegistryBlobs` gets records, snapshots and messages that
