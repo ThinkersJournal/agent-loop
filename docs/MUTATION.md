@@ -360,3 +360,16 @@ Run with `cargo test --locked --all-features --test journal`; anchor count 1, re
 |---|---|
 | remove the `self.snapshot(run)?` that follows `run.answer(..)` | **survived** (5 passed): the next model call's save also holds the answer, so the crash on save 4 still finds it saved. An equivalent mutant for this test, not a catch. |
 | move that `self.snapshot(run)?` to before `run.answer(..)` | the named test FAILED (the saved run lacks the answer, so the second life ran the tool again); the other 4 passed |
+
+## `ToolHost::call_shared` in `src/driver.rs` (2026-12-26, hand-made mutants at `ee5e881`)
+
+Run with `cargo test --locked --all-features --test concurrent_calls`; each anchor count 1, `git diff --numstat` 1 line, restore diff empty. Control: the unmutated tree passes all 4 tests. Hand-picked, not a cargo-mutants run.
+
+| Mutant | Tests that failed |
+|---|---|
+| the shared futures are awaited one after another instead of joined | `two_calls_in_one_step_overlap`, `answers_and_events_are_in_call_order_whichever_finishes_first` (both hit the 5 s timeout) |
+| the outcomes are paired with the calls in reverse | `answers_and_events_are_in_call_order_whichever_finishes_first` |
+| a denied call is also started | `a_hook_deny_on_one_call_does_not_stop_the_other` |
+| the probe says the host does not share | `two_calls_in_one_step_overlap`, `a_hook_deny_on_one_call_does_not_stop_the_other`, `answers_and_events_are_in_call_order_whichever_finishes_first` |
+
+Not covered by a test: the fall-back when the host returns a shared future for the first call and `None` for a later one (the allowed calls then run one at a time through `call`).
