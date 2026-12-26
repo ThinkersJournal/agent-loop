@@ -1,6 +1,6 @@
 # Concurrent tool calls in one step (ROADMAP S4): design, not built
 
-Status: the driver change is built (`ToolHost::call_shared`, default `None`) and tested in `tests/concurrent_calls.rs`. No host in this crate implements it yet: `SubAgentTool` still runs a child per call in order, because its `recipes` closure is `FnMut` and a shared call cannot call it (making it shared is its own row).
+Status: the driver change is built (`ToolHost::call_shared`, default `None`) and tested in `tests/concurrent_calls.rs`. No host in this crate implements it yet. `SubAgentTool` is not made shared on purpose: its `recipes` closure is `FnMut` (a `Mutex` around it would fix that), but a child's cap is the smaller of its recipe's cap and what the parent has left *when the child starts*, and a child's spend reaches the shared pool only when it ends (`src/subagent.rs`). Two children started together would each be sized to the same remainder, so together they could spend up to twice what the parent has left and the parent's cap would not hold. Sharing needs a reservation first (for example `SpendPool` hands each child a slice at start and takes back the unused part), and that is a decision for the PM, not a code change.
 
 ## What blocks it
 
