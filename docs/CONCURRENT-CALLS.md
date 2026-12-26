@@ -1,6 +1,6 @@
 # Concurrent tool calls in one step (ROADMAP S4): design, not built
 
-Status: design only. Nothing here is implemented; the tests named below are not written.
+Status: the driver change is built (`ToolHost::call_shared`, default `None`) and tested in `tests/concurrent_calls.rs`. No host in this crate implements it yet: `SubAgentTool` still runs a child per call in order, because its `recipes` closure is `FnMut` and a shared call cannot call it (making it shared is its own row).
 
 ## What blocks it
 
@@ -30,6 +30,8 @@ So the recorded run, the events' `ToolStarted` order and the journal keys are th
 * **Ledger order:** `Ledger::record` is called by children concurrently; `FsLedger` must serialise appends (check before building).
 * **Then `agent_start`/`agent_wait`:** a model-visible split (start returns an id, wait joins) is only needed if a parent must do other work between start and join. With in-step concurrency, several `agent_run` calls in one model reply already overlap, so `agent_start`/`agent_wait` stay a later row with a stated need.
 
-## Tests this would need (names, not written)
+## Tests (`tests/concurrent_calls.rs`)
 
-`two_calls_in_one_step_overlap`, `answers_are_recorded_in_call_order`, `a_hook_deny_on_one_call_does_not_stop_the_other`, `a_host_without_call_shared_runs_in_order`, `a_resume_mid_step_does_not_rerun_finished_calls`.
+`two_calls_in_one_step_overlap`, `answers_and_events_are_in_call_order_whichever_finishes_first`, `a_hook_deny_on_one_call_does_not_stop_the_other`, `a_host_without_call_shared_runs_in_order_one_at_a_time`. Resume mid-step needs no new test: the write-ahead snapshot and the per-answer snapshot are the existing ones (`tests/journal.rs`), and the step still saves after each answer in call order.
+
+A host's shared future must do nothing until polled: the driver builds one call's future as a probe, before any hook has run, and drops it unpolled.
