@@ -154,7 +154,7 @@ pub use context::{ContextPolicy, KeepRecent, Summarise};
 pub use control::RunControl;
 pub use driver::{Driver, DriverError, End, Model, SummaryCache, ToolHost, ToolOutcome};
 pub use events::{Activity, Event, EventLog, EventSink, Status, Step};
-pub use hook::{Hook, ModelDecision, StopReason, ToolCall, ToolDecision};
+pub use hook::{Hook, HookChain, ModelDecision, StopReason, ToolCall, ToolDecision};
 pub use inbox::{Inbox, InboxError, MemoryInbox, Queued};
 pub use journal::Journal;
 pub use message::{Message, MessageToolCall, MessageToolResult, Role};
