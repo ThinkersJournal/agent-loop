@@ -351,3 +351,12 @@ Six one-line mutants, each applied to a backup-restored `src/hook.rs` (anchor co
 | the last patch is dropped (`Some(_) => Allow`) | `a_patch_is_what_the_next_hook_sees_and_the_last_patch_is_returned` |
 | a rewrite is not what the next hook sees | `a_rewrite_is_what_the_next_hook_sees_and_the_last_rewrite_is_returned` |
 | `on_stop` tells only the first hook (`break`) | `every_hook_is_told_of_a_stop_in_order` |
+
+## `a_call_whose_answer_was_saved_is_not_run_again_on_resume` (2026-12-26, hand-made, `src/driver.rs`)
+
+Run with `cargo test --locked --all-features --test journal`; anchor count 1, restore diff empty after each. Control: the unmutated tree passes all 5 tests in the file.
+
+| Mutant | Result |
+|---|---|
+| remove the `self.snapshot(run)?` that follows `run.answer(..)` | **survived** (5 passed): the next model call's save also holds the answer, so the crash on save 4 still finds it saved. An equivalent mutant for this test, not a catch. |
+| move that `self.snapshot(run)?` to before `run.answer(..)` | the named test FAILED (the saved run lacks the answer, so the second life ran the tool again); the other 4 passed |
