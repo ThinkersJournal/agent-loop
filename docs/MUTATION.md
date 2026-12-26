@@ -338,3 +338,16 @@ Tree at `0d13591`, `cargo mutants --file src/subagent.rs --file src/budget.rs -j
 | `src/budget.rs` | 27 | 0 | 4 |
 
 The one miss was `src/subagent.rs:233:12: delete ! in <impl ToolHost for SubAgentTool<M,T,S,F>>::definitions`, the roles text of the tool description. `the_roles_text_is_added_to_the_tools_description_and_only_when_given` in `tests/subagent.rs` closes it: with the real code `--test subagent` passes 12 of 12; with the hand-applied mutant (`if !self.roles.is_empty()` to `if self.roles.is_empty()`, 1 insertion and 1 deletion, restored afterwards) it passes 11 and fails that one test. That second result is a hand-made rerun of the one mutant, not a new whole-file run.
+
+## `HookChain` in `src/hook.rs` (2026-12-26, hand-made mutants at `6e62b3f`)
+
+Six one-line mutants, each applied to a backup-restored `src/hook.rs` (anchor count 1, `git diff --numstat` printed, restore diff empty), run with `cargo test --locked --all-features --test hookchain`. Control: the unmutated tree passes all 10 tests (suite at `6e62b3f`: 311 passed, 0 failed). These are hand-picked, not a cargo-mutants run, so they show the chain's rules are pinned, not that no mutant survives.
+
+| Mutant | Tests that failed |
+|---|---|
+| `before_model` ignores a `Stop` (`return stop;` becomes `let _ = stop;`) | `the_first_model_stop_wins_and_later_hooks_are_not_asked` |
+| `before_tool` ignores a `Deny` | `a_deny_after_an_allow_still_wins`, `a_deny_after_a_patch_denies`, `the_first_deny_wins_and_later_hooks_are_not_asked` |
+| a patch is not what the next hook sees | `a_patch_is_what_the_next_hook_sees_and_the_last_patch_is_returned` |
+| the last patch is dropped (`Some(_) => Allow`) | `a_patch_is_what_the_next_hook_sees_and_the_last_patch_is_returned` |
+| a rewrite is not what the next hook sees | `a_rewrite_is_what_the_next_hook_sees_and_the_last_rewrite_is_returned` |
+| `on_stop` tells only the first hook (`break`) | `every_hook_is_told_of_a_stop_in_order` |
