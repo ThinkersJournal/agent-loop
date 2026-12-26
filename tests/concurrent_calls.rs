@@ -236,9 +236,10 @@ impl ToolHost for InOrder {
     }
     async fn call(&mut self, id: &str, _: &str, _: &serde_json::Value) -> ToolOutcome {
         self.in_flight += 1;
-        let mut m = self.max.lock().unwrap();
-        *m = (*m).max(self.in_flight);
-        drop(m);
+        {
+            let mut m = self.max.lock().unwrap();
+            *m = (*m).max(self.in_flight);
+        }
         tokio::task::yield_now().await;
         self.order.lock().unwrap().push(id.to_string());
         self.in_flight -= 1;
