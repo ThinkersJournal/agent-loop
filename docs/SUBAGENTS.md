@@ -24,7 +24,7 @@ model name, a tool list or a limit, only a recipe name the host registered. `cal
 
 Why not parallel in version 1: the driver runs the calls of one step in order, one `.await` at a time (`src/driver.rs`, the `CallTools`
 step). Two children in one step therefore run one after the other. A concurrent form (`agent_start` returns an id, `agent_wait` joins) needs the
-driver to run calls of a step concurrently, which is a separate change to the driver and a separate row (S4).
+driver to run calls of a step concurrently. The driver can now (`ToolHost::call_shared`, `docs/CONCURRENT-CALLS.md`), but `SubAgentTool` does not use it: two children started together would each be sized to the same remainder of the parent's cap and could spend twice it. So two `agent_run` calls in one step still run one after the other (`tests/subagent_in_order.rs`) until `SpendPool` hands out slices (`docs/SPENDPOOL-SLICES.md` on branch `slice-design`).
 
 A parent `ToolHost` that offers the model its own tools beside `agent_run` routes by tool name (a plain `ToolHost` of the host's that holds the
 `SubAgentTool` and its own tools; `docs` of `StagedWriteBackTool` shows the pattern).
