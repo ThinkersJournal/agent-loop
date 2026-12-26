@@ -160,3 +160,89 @@ async fn two_children_together_spend_at_most_the_parent_remainder_and_one_call()
         "two children together spent {total} under a parent remainder of {REMAINDER} (one call is {CALL})"
     );
 }
+
+fn spent(n: u64) -> Spent {
+    Spent {
+        input: Some(n),
+        output: None,
+        unsplit: None,
+    }
+}
+
+fn capped_pool(cap: u64) -> SpendPool {
+    let pool = SpendPool::new();
+    pool.set_cap(cap).unwrap();
+    pool
+}
+
+#[test]
+fn a_slice_is_the_smaller_of_the_recipe_cap_and_what_is_left() {
+    let pool = capped_pool(100);
+    assert_eq!(pool.reserve(Some(40)).unwrap().amount(), Some(40));
+    assert_eq!(pool.reserve(Some(500)).unwrap().amount(), Some(60));
+    assert_eq!(
+        pool.reserve(None).unwrap().amount(),
+        Some(0),
+        "nothing is left"
+    );
+}
+
+#[test]
+fn a_sibling_sees_only_what_is_left_of_the_first_slice() {
+    let pool = capped_pool(100);
+    let first = pool.reserve(Some(40)).unwrap();
+    assert_eq!(pool.remaining().unwrap(), Some(60));
+    let second = pool.reserve(Some(40)).unwrap();
+    assert_eq!(pool.remaining().unwrap(), Some(20));
+    drop((first, second));
+}
+
+#[test]
+fn settle_adds_what_was_spent_and_returns_the_unused_part_in_one_step() {
+    let pool = capped_pool(100);
+    let slice = pool.reserve(Some(70)).unwrap();
+    assert_eq!(pool.remaining().unwrap(), Some(30));
+    slice.settle(&spent(25)).unwrap();
+    assert_eq!(pool.spent().unwrap().total(), Some(25));
+    assert_eq!(
+        pool.remaining().unwrap(),
+        Some(75),
+        "100 - 25 spent, nothing held"
+    );
+}
+
+#[test]
+fn a_slice_dropped_without_settle_is_charged_whole() {
+    let pool = capped_pool(100);
+    let slice = pool.reserve(Some(70)).unwrap();
+    drop(slice);
+    assert_eq!(pool.spent().unwrap().total(), Some(70));
+    assert_eq!(pool.remaining().unwrap(), Some(30));
+}
+
+#[test]
+fn children_one_after_the_other_see_the_same_remainder_as_before_slices() {
+    let pool = capped_pool(100);
+    pool.reserve(None).unwrap().settle(&spent(90)).unwrap();
+    assert_eq!(pool.remaining().unwrap(), Some(10));
+    let second = pool.reserve(None).unwrap();
+    assert_eq!(second.amount(), Some(10));
+    second.settle(&spent(30)).unwrap();
+    assert_eq!(pool.spent().unwrap().total(), Some(120));
+}
+
+#[test]
+fn a_pool_with_no_cap_holds_nothing_and_limits_nothing() {
+    let pool = SpendPool::new();
+    let unlimited = pool.reserve(None).unwrap();
+    assert_eq!(unlimited.amount(), None);
+    let capped = pool.reserve(Some(5)).unwrap();
+    assert_eq!(capped.amount(), Some(5));
+    assert_eq!(pool.remaining().unwrap(), None);
+    drop((unlimited, capped));
+    assert_eq!(
+        pool.spent().unwrap().total(),
+        None,
+        "nothing held, so nothing charged on drop"
+    );
+}

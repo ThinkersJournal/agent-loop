@@ -144,7 +144,7 @@ pub use antspawn::{
 pub use blobinbox::BlobInbox;
 pub use blobstore::BlobStore;
 pub use budget::{
-    BudgetDecision, BudgetPolicy, PoolPoisoned, PooledCap, SpendPool, Spent, TokenCap,
+    BudgetDecision, BudgetPolicy, PoolPoisoned, PooledCap, Slice, SpendPool, Spent, TokenCap,
 };
 pub use changeset::{
     ApplyError, Change, ChangeSet, Conflict, FileStamp, Kind, Manifest, RealTree, Reason, WorkCopy,

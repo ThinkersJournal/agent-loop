@@ -87,6 +87,8 @@ struct PoolState {
     pooled: Spent,
     own: Spent,
     cap: Option<u64>,
+    /// Handed out to children that have started and not yet settled ([`SpendPool::reserve`]).
+    reserved: u64,
 }
 
 impl SpendPool {
@@ -121,8 +123,9 @@ impl SpendPool {
         Ok(())
     }
 
-    /// The cap minus the run's own spend at its last boundary minus what the pool holds, never below zero; `None` when the pool was not told a
-    /// cap. **Stale by at most one boundary:** the run's own spend is the figure at its last check, so the model call since then is not in it.
+    /// The cap minus the run's own spend at its last boundary minus what the pool holds minus what running children hold as slices
+    /// ([`Self::reserve`]), never below zero; `None` when the pool was not told a cap. **Stale by at most one boundary:** the run's own
+    /// spend is the figure at its last check, so the model call since then is not in it.
     pub fn remaining(&self) -> Result<Option<u64>, PoolPoisoned> {
         let state = self.0.lock().map_err(|_| PoolPoisoned)?;
         Ok(state.cap.map(|cap| {
@@ -130,9 +133,43 @@ impl SpendPool {
                 .own
                 .total()
                 .unwrap_or(0)
-                .saturating_add(state.pooled.total().unwrap_or(0));
+                .saturating_add(state.pooled.total().unwrap_or(0))
+                .saturating_add(state.reserved);
             cap.saturating_sub(used)
         }))
+    }
+
+    /// Hand a starting child its slice of what is left (`docs/SPENDPOOL-SLICES.md`): `up_to` is the child's own cap, if its recipe has
+    /// one. The slice is `min(up_to, remaining)`, and while a pool cap is set it counts against [`Self::remaining`] until the
+    /// [`Slice`] is settled, so a sibling started meanwhile sees only what is left of it. With no pool cap the slice is `up_to` and
+    /// holds nothing.
+    pub fn reserve(&self, up_to: Option<u64>) -> Result<Slice, PoolPoisoned> {
+        let mut state = self.0.lock().map_err(|_| PoolPoisoned)?;
+        let left = state.cap.map(|cap| {
+            let used = state
+                .own
+                .total()
+                .unwrap_or(0)
+                .saturating_add(state.pooled.total().unwrap_or(0))
+                .saturating_add(state.reserved);
+            cap.saturating_sub(used)
+        });
+        let amount = match (up_to, left) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let held = if left.is_some() {
+            amount.unwrap_or(0)
+        } else {
+            0
+        };
+        state.reserved = state.reserved.saturating_add(held);
+        Ok(Slice {
+            pool: self.clone(),
+            amount,
+            held,
+            settled: false,
+        })
     }
 
     /// `own` plus the pool: the total of a run and what its tools spent.
@@ -143,6 +180,49 @@ impl SpendPool {
             output: sum(own.output, pooled.output),
             unsplit: sum(own.unsplit, pooled.unsplit),
         })
+    }
+}
+
+/// What a starting child may spend, taken from a [`SpendPool`] by [`SpendPool::reserve`]. Give the child [`Self::amount`] as its cap, and when it
+/// ends call [`Self::settle`] with what it spent: the spend joins the pool and the slice is released in one step. **A slice dropped without
+/// `settle`** (the child's future was dropped, or it panicked) is charged to the pool whole, because what such a child spent is unknown.
+#[derive(Debug)]
+pub struct Slice {
+    pool: SpendPool,
+    amount: Option<u64>,
+    held: u64,
+    settled: bool,
+}
+
+impl Slice {
+    /// The child's cap: `None` when neither the recipe nor the pool set one.
+    pub fn amount(&self) -> Option<u64> {
+        self.amount
+    }
+
+    /// The child ended having spent `spent`: add it to the pool and release the slice, under one lock.
+    pub fn settle(mut self, spent: &Spent) -> Result<(), PoolPoisoned> {
+        self.settled = true;
+        let mut state = self.pool.0.lock().map_err(|_| PoolPoisoned)?;
+        state.reserved = state.reserved.saturating_sub(self.held);
+        let pooled = &mut state.pooled;
+        pooled.input = sum(pooled.input, spent.input);
+        pooled.output = sum(pooled.output, spent.output);
+        pooled.unsplit = sum(pooled.unsplit, spent.unsplit);
+        Ok(())
+    }
+}
+
+impl Drop for Slice {
+    fn drop(&mut self) {
+        // A slice that holds nothing (no pool cap) charges nothing: "never reported" must not become "zero reported".
+        if self.settled || self.held == 0 {
+            return;
+        }
+        if let Ok(mut state) = self.pool.0.lock() {
+            state.reserved = state.reserved.saturating_sub(self.held);
+            state.pooled.unsplit = sum(state.pooled.unsplit, Some(self.held));
+        }
     }
 }
 
