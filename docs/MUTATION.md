@@ -385,3 +385,13 @@ Run with `cargo test --locked --all-features --test spend_slices`; each anchor c
 | a dropped slice charges nothing | `a_slice_dropped_without_settle_is_charged_whole`, `a_slice_is_the_smaller_of_the_recipe_cap_and_what_is_left` |
 | the child's cap ignores its slice (`cap = token_cap`) | `two_children_in_order_stay_within_the_remainder_and_one_call` only: the concurrent test still passes, because the second child is refused by the reservation alone |
 | a slice that holds nothing is charged zero on drop (a bug this branch had and the pool test caught) | `a_pool_with_no_cap_holds_nothing_and_limits_nothing` |
+
+## `SubAgentTool::call_shared` in `src/subagent.rs` (2026-12-26, hand-made mutants on `sub-shared`)
+
+Run with `cargo test --locked --all-features --test subagent_shared`; each anchor count 1; the unmutated control (a no-op replacement) passes all 7 tests. Hand-picked, not a cargo-mutants run.
+
+| Mutant | Tests that failed |
+|---|---|
+| `call_shared` never returns `Some` | `two_sub_agent_calls_in_one_step_are_in_flight_together`, `only_agent_run_is_shared_any_other_name_is_left_to_call`, `a_child_with_no_cap_of_its_own_takes_the_whole_remainder_and_its_sibling_is_declined` |
+| `call_shared` returns `Some` for any tool name | `only_agent_run_is_shared_any_other_name_is_left_to_call` only |
+| the child's cap ignores its slice (`cap = token_cap`) | first run: **survived** (every recipe cap equalled its slice). After adding `the_second_child_is_cut_to_what_the_first_left_even_when_its_recipe_allows_more` (recipe caps 80 against a remainder of 100): fails that test only |
