@@ -184,3 +184,78 @@ fn an_unfinished_intent_is_still_remembered_after_another_set_was_written_and_fi
     );
     assert_eq!(sent, 0);
 }
+
+struct Unreadable;
+impl Records for Unreadable {
+    fn append(&self, _: &str, _: &str) -> Result<u64, RecordsError> {
+        panic!("nothing may be appended when the records cannot be read");
+    }
+    fn list(&self, _: &str) -> Result<Listing, RecordsError> {
+        Err(RecordsError::Backend("unreadable".into()))
+    }
+}
+
+#[test]
+fn records_that_cannot_be_read_refuse_and_apply_is_not_sent() {
+    let (out, sent) = attempt(&Unreadable, &mut NeverAsked);
+    assert!(
+        matches!(out, WriteBack::Refused(why) if why.contains("could not be read")),
+        "{out:?}"
+    );
+    assert_eq!(sent, 0);
+}
+
+/// One recorded write-back over a fresh fake session, returning the ledger it wrote too.
+fn attempt_ledgered(r: &dyn Records) -> (WriteBack, MemoryLedger) {
+    let fake = Fake {
+        replies: replies().into(),
+        applies: Arc::new(Mutex::new(0)),
+    };
+    let mut session = AntSpawnSession::new(fake, WorkspaceMode::CopyBack);
+    let mut ledger = MemoryLedger::default();
+    let out = write_back_staged_recorded(
+        r,
+        "s",
+        &mut session,
+        WritePolicy::Ask,
+        &mut NeverAsked,
+        &mut ledger,
+    );
+    (out.outcome, ledger)
+}
+
+fn only_refusal(ledger: &MemoryLedger) -> &str {
+    assert_eq!(ledger.lines.len(), 1, "{:?}", ledger.lines);
+    assert_eq!(ledger.lines[0].event, "writeback.refused");
+    &ledger.lines[0].outcome
+}
+
+#[test]
+fn staged_refusals_are_audited_by_name_and_write_no_record() {
+    let r = records();
+    let (first, _) = attempt(&r, &mut Yes);
+    assert!(matches!(first, WriteBack::Applied { .. }), "{first:?}");
+    let before = r.list("s").unwrap().records.len();
+    let (_, ledger) = attempt_ledgered(&r);
+    assert_eq!(only_refusal(&ledger), "repeat-applied");
+    assert_eq!(r.list("s").unwrap().records.len(), before);
+
+    let r = records();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Intent {
+            set_hash: set_hash(),
+            paths: vec!["src/new.rs".into()],
+        },
+    )
+    .unwrap();
+    let before = r.list("s").unwrap().records.len();
+    let (_, ledger) = attempt_ledgered(&r);
+    assert_eq!(only_refusal(&ledger), "repeat-unfinished");
+    assert_eq!(r.list("s").unwrap().records.len(), before);
+
+    let (_, ledger) = attempt_ledgered(&Damaged);
+    assert_eq!(only_refusal(&ledger), "records-damaged");
+    let (_, ledger) = attempt_ledgered(&Unreadable);
+    assert_eq!(only_refusal(&ledger), "records-unreadable");
+}

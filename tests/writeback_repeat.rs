@@ -244,3 +244,96 @@ fn an_unfinished_intent_is_still_remembered_after_another_set_was_written_and_fi
     );
     assert_eq!(after, base);
 }
+
+/// Like `attempt`, but also returns the ledger the call wrote.
+fn attempt_ledgered(
+    r: &dyn Records,
+    base: &Tree,
+    work: &Tree,
+    approver: &mut impl Approver,
+) -> (WriteBack, MemoryLedger) {
+    let mut real = base.clone();
+    let mut ledger = MemoryLedger::default();
+    let out = write_back_recorded(
+        r,
+        "s",
+        M,
+        WritePolicy::Ask,
+        &base.manifest(),
+        &work.manifest(),
+        work,
+        &mut real,
+        approver,
+        &mut ledger,
+    );
+    (out.outcome, ledger)
+}
+
+fn only_refusal(ledger: &MemoryLedger) -> &str {
+    assert_eq!(ledger.lines.len(), 1, "{:?}", ledger.lines);
+    assert_eq!(ledger.lines[0].event, "writeback.refused");
+    &ledger.lines[0].outcome
+}
+
+#[test]
+fn a_refusal_over_an_applied_set_is_audited_by_name_and_writes_no_record() {
+    let (base, work) = trees();
+    let r = records();
+    let (first, _) = attempt(&r, &base, &work, &mut Yes);
+    assert!(matches!(first, WriteBack::Applied { .. }), "{first:?}");
+    let before = r.list("s").unwrap().records.len();
+    let (out, ledger) = attempt_ledgered(&r, &base, &work, &mut NeverAsked);
+    assert_eq!(out, WriteBack::Refused("this set was already applied"));
+    assert_eq!(only_refusal(&ledger), "repeat-applied");
+    assert_eq!(r.list("s").unwrap().records.len(), before);
+}
+
+#[test]
+fn a_set_recorded_as_recovered_to_applied_counts_as_applied() {
+    let (base, work) = trees();
+    let r = records();
+    let set_hash = diff(&base.manifest(), &work.manifest()).hash();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Done {
+            set_hash,
+            outcome: "applied-recovered".into(),
+            approved: vec![],
+        },
+    )
+    .unwrap();
+    let (out, _) = attempt_ledgered(&r, &base, &work, &mut NeverAsked);
+    assert_eq!(out, WriteBack::Refused("this set was already applied"));
+}
+
+#[test]
+fn a_refusal_over_an_unfinished_set_is_audited_by_name_and_writes_no_record() {
+    let (base, work) = trees();
+    let r = records();
+    let set_hash = diff(&base.manifest(), &work.manifest()).hash();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Intent {
+            set_hash,
+            paths: vec!["a.rs".into(), "b.rs".into()],
+        },
+    )
+    .unwrap();
+    let before = r.list("s").unwrap().records.len();
+    let (_, ledger) = attempt_ledgered(&r, &base, &work, &mut NeverAsked);
+    assert_eq!(only_refusal(&ledger), "repeat-unfinished");
+    assert_eq!(r.list("s").unwrap().records.len(), before);
+}
+
+#[test]
+fn refusals_over_damaged_and_unreadable_records_are_audited_by_name() {
+    let (base, work) = trees();
+    let damaged = Broken(Ok(Listing {
+        torn: vec![1],
+        ..Listing::default()
+    }));
+    let (_, ledger) = attempt_ledgered(&damaged, &base, &work, &mut NeverAsked);
+    assert_eq!(only_refusal(&ledger), "records-damaged");
+    let (_, ledger) = attempt_ledgered(&Broken(Err(())), &base, &work, &mut NeverAsked);
+    assert_eq!(only_refusal(&ledger), "records-unreadable");
+}
