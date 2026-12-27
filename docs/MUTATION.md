@@ -395,3 +395,19 @@ Run with `cargo test --locked --all-features --test subagent_shared`; each ancho
 | `call_shared` never returns `Some` | `two_sub_agent_calls_in_one_step_are_in_flight_together`, `only_agent_run_is_shared_any_other_name_is_left_to_call`, `a_child_with_no_cap_of_its_own_takes_the_whole_remainder_and_its_sibling_is_declined` |
 | `call_shared` returns `Some` for any tool name | `only_agent_run_is_shared_any_other_name_is_left_to_call` only |
 | the child's cap ignores its slice (`cap = token_cap`) | first run: **survived** (every recipe cap equalled its slice). After adding `the_second_child_is_cut_to_what_the_first_left_even_when_its_recipe_allows_more` (recipe caps 80 against a remainder of 100): fails that test only |
+
+## Repeat-apply refusal in `src/writeback.rs` and `src/stagedwriteback.rs` (2026-12-27, hand-made mutants on `repeat-apply`)
+
+Run with `cargo test --locked --all-features --test writeback_repeat --test stagedwriteback_repeat`; each anchor count 1, tree committed first, restore diff empty after every run. Hand-picked, not a cargo-mutants run.
+
+| Mutant | Tests that failed |
+|---|---|
+| control (anchor replaced by itself) | none: 9 of 9 pass |
+| the applied check is `if false` | `a_set_already_applied_is_refused_and_apply_is_not_sent_again` |
+| the unfinished-intent check is off | `a_set_with_an_unfinished_intent_is_refused_and_apply_is_not_sent` |
+| the damage check is `if false` | `damaged_records_refuse_and_apply_is_not_sent` |
+| unreadable records read as empty | `records_that_cannot_be_read_refuse` |
+| any applied set refuses (hash not compared) | `a_different_set_under_the_same_session_still_applies` |
+| the staged call to `repeat_refusal` replaced by `None` | all 3 staged tests |
+
+The plain-path applied, unfinished and damage mutants were failed by the staged tests in the same run; the plain tests for those three were not shown failing by themselves here.

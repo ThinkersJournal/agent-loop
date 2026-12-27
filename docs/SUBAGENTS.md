@@ -56,13 +56,13 @@ intent with no `done` is an unfinished write-back, which `check_resume` reports 
 
 A restarted child gets a **new `spawn` session** (the old process is gone), so the copy it works on is taken from the real tree as it stands
 now, partly applied or not; a re-issued `workspace_writeback` therefore computes a different set, and what was already applied is not in it.
-What remains is the same set being sent twice in one record session. S2 closes that, fail-closed:
+The same set sent twice in one record session is refused, fail-closed (built; `crate::writeback::repeat_refusal`, used by `write_back_recorded` and `write_back_staged_recorded`):
 
 * Before sending `apply`, the recorded write-back reads the child's records (keyed by the child's session id). If it finds a `writeback.done`
   with outcome `applied` for the set's hash, the outcome is `Refused("this set was already applied")`; if it finds a `writeback.intent` for
   that hash with no `done`, the outcome is `Refused("an earlier write-back of this set did not finish; a person must check the real tree")`.
   A record that cannot be read (damaged, listed as torn) refuses too: the same "damage is reported, never trusted" rule as `check_resume`.
-* Tests (S2, written first): a repeated intent is not re-applied (the fake session counts `apply` ops: one, not two); an unfinished intent
+* Tests (`tests/writeback_repeat.rs`, `tests/stagedwriteback_repeat.rs`; written first): a repeated intent is not re-applied (the fake session counts `apply` ops: one, not two); an unfinished intent
   blocks the next write-back and the message says why; a damaged record refuses; the control: a different set under the same session still
   applies.
 

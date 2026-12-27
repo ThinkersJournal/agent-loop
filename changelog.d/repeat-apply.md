@@ -1,0 +1,3 @@
+kind: feature: a recorded write-back refuses a set its records show as applied or unfinished
+---
+Before asking the person, `write_back_recorded` and `write_back_staged_recorded` read the session's records. A set whose hash is recorded as applied, or whose intent never finished, is refused (`this set was already applied`, `an earlier write-back of this set did not finish; a person must check the real tree`), and records that are damaged or cannot be read refuse too; nothing is applied and no `done` is written. A different set under the same session, and a set the person denied, behave as before. See `docs/SUBAGENTS.md` section 3b.
