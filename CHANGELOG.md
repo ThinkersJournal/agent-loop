@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.12.3] — feature: HookChain runs several hooks in order
+
+`HookChain` is a `Hook` that holds several hooks and is installed with `Driver::set_hook`. The first `Deny` or `Stop` wins and later hooks are not asked. A patch or a rewrite is what the next hook sees. Every hook is told of a stop. See `docs/HOOKCHAIN.md`.
+
+The root `Cargo.lock` takes proc-macro2 1.0.109 (one package, no `Cargo.toml` change).
+
 ## [0.12.2] — dependency-freshness: spikes on rig 0.47.2, goose alpha.15 and rmcp 3.17.0, root Cargo.lock refreshed
 
 The root `Cargo.lock` is refreshed to the newest compatible versions (21 packages, no `Cargo.toml` requirement changes). The three spikes take the newest crates.io versions: `spikes/rig-assess` and `spikes/rig-assess-2` use rig-core and rig-agent 0.47.2 (a pre-1.0 major for the spikes only; the crate itself was already on 0.47.2); `spikes/goose-assess` uses goose-agent, goose-provider-types and goose-providers 0.1.0-alpha.15 and rmcp 3.17.0, with chrono's `clock` feature enabled in the spike because goose-provider-types alpha.15 calls `chrono::Utc::now` without enabling it. Each spike builds with `cargo check --locked --all-targets`; `spikes/rig-assess-2` and its `run-only-proof` also run with `cargo run --locked` (the other two were not run).
