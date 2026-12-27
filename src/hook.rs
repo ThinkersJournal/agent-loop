@@ -92,3 +92,73 @@ pub trait Hook {
     /// A soft stop or a hook stop was taken and the run is saved. This is where the host writes its wrap-up (a HANDOFF).
     fn on_stop(&mut self, _why: &StopReason) {}
 }
+
+/// Several hooks run in the order they were added (`docs/HOOKCHAIN.md`). Install it with `Driver::set_hook`.
+///
+/// The first `Deny` or `Stop` wins and later hooks are not asked. A patch or a rewrite is what the next hook sees; the last one is
+/// returned. Every hook is told of a stop. An empty chain does nothing.
+#[derive(Default)]
+pub struct HookChain {
+    hooks: Vec<Box<dyn Hook>>,
+}
+
+impl HookChain {
+    /// A chain with no hooks.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a hook after those already in the chain.
+    #[must_use]
+    pub fn with(mut self, hook: impl Hook + 'static) -> Self {
+        self.hooks.push(Box::new(hook));
+        self
+    }
+}
+
+impl Hook for HookChain {
+    fn before_model(&mut self, turn: u64) -> ModelDecision {
+        for h in &mut self.hooks {
+            if let stop @ ModelDecision::Stop(_) = h.before_model(turn) {
+                return stop;
+            }
+        }
+        ModelDecision::Continue
+    }
+
+    fn before_tool(&mut self, call: ToolCall<'_>) -> ToolDecision {
+        let mut patched: Option<serde_json::Value> = None;
+        for h in &mut self.hooks {
+            let seen = ToolCall {
+                id: call.id,
+                name: call.name,
+                args: patched.as_ref().unwrap_or(call.args),
+            };
+            match h.before_tool(seen) {
+                ToolDecision::Allow => {}
+                ToolDecision::Patch(args) => patched = Some(args),
+                deny @ ToolDecision::Deny(_) => return deny,
+            }
+        }
+        match patched {
+            Some(args) => ToolDecision::Patch(args),
+            None => ToolDecision::Allow,
+        }
+    }
+
+    fn after_tool(&mut self, call: ToolCall<'_>, outcome: &ToolOutcome) -> Option<ToolOutcome> {
+        let mut current: Option<ToolOutcome> = None;
+        for h in &mut self.hooks {
+            if let Some(next) = h.after_tool(call, current.as_ref().unwrap_or(outcome)) {
+                current = Some(next);
+            }
+        }
+        current
+    }
+
+    fn on_stop(&mut self, why: &StopReason) {
+        for h in &mut self.hooks {
+            h.on_stop(why);
+        }
+    }
+}

@@ -1,5 +1,7 @@
 # Rig spike 4: prove or break the unproven items
 
+> **Measured at rig 0.46.0.** `spikes/rig-assess-2` now builds and runs on rig 0.47.2 (its output differs from 0.46.0 only in the `Usage` Debug print, which gains `incomplete_tokens: false`); the verdicts and numbers below are the 0.46.0 reading.
+
 PM [TASK] 2026-11-05. **This note rules nothing** (no library ruling, no dependency added to agent-loop, no secrets used).
 Spike code: `spikes/rig-assess-2/` (throwaway, own workspace, `publish = false`). `rig-agent` + `rig-core` 0.46.0 from crates.io;
 the model is rig's own `MockCompletionModel` (feature `test-utils`), except the real-provider example. rustc 1.99.1, Windows 11.

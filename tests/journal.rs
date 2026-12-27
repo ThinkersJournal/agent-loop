@@ -176,3 +176,37 @@ async fn hits_counts_each_replayed_call_and_starts_at_zero() {
     j.call("a", "charge", &args).await;
     assert_eq!(j.hits(), 2);
 }
+
+#[tokio::test]
+async fn a_call_whose_answer_was_saved_is_not_run_again_on_resume() {
+    // Saves 1-2 (CallModel, CallTools) and 3 (the tool's answer) are durable; the crash is on save 4, after the second model call.
+    let mut store = MemoryStore::new();
+    let mut d = Driver::new(
+        "s",
+        model(),
+        Bank::default(),
+        FailAfter {
+            inner: &mut store,
+            left: 3,
+        },
+        spec(),
+    );
+    let mut run = d.open("charge me", 3).unwrap();
+    assert!(matches!(
+        d.drive(&mut run).await,
+        Err(DriverError::Store(StoreError::Backend(_)))
+    ));
+    assert_eq!(d.tools.charges, [100], "the first life charged once");
+    drop(d);
+    // A plain host, no journal: the second life must not charge, because the answer is already in the saved run.
+    let mut d2 = Driver::new("s", model_turn2(), Bank::default(), store, spec());
+    let mut r2 = d2.open("x", 3).unwrap();
+    assert_eq!(
+        d2.drive(&mut r2).await.unwrap(),
+        End::Done("charged".into())
+    );
+    assert!(
+        d2.tools.charges.is_empty(),
+        "the second life ran the tool again"
+    );
+}

@@ -1,5 +1,7 @@
 # Goose assessment (spike 3): goose-agent 0.1.0-alpha.13 against the three Rig points
 
+> **Measured at goose alpha.13.** `spikes/goose-assess` now builds on alpha.15 and rmcp 3.17.0 (built, not run); every reading below is the alpha.13 one and was not re-taken.
+
 PM [TASK] 2026-11-04 (CireSnave: "Let's do the same sort of checks on Goose and see how the two really compare."). **This note
 rules nothing.** Spike code: `spikes/goose-assess/` (throwaway, own workspace, `publish = false`, not a dependency of anything).
 Same box and toolchain as `RIG-ASSESSMENT.md` (rustc 1.99.1, Windows 11). Run: `cargo run` in `spikes/goose-assess`.

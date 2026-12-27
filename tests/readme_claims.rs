@@ -147,3 +147,13 @@ fn a_write_back_tool_has_these_fields_and_no_record_log() {
         } = t;
     }
 }
+
+/// The README says `EventLog::events()` returns a `Vec<Event>` and that `Event` is `Debug` and `Clone`; this stops compiling if not.
+#[test]
+fn an_event_log_returns_a_vec_of_debug_clone_events() {
+    fn debug_clone<T: std::fmt::Debug + Clone>() {}
+    debug_clone::<agent_loop::Event>();
+    let log = agent_loop::EventLog::new();
+    let events: Vec<agent_loop::Event> = log.events();
+    assert!(events.is_empty());
+}
