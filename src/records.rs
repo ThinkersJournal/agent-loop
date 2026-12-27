@@ -202,6 +202,7 @@ impl ResumeFacts {
             gaps: l.gaps.clone(),
             ..Self::default()
         };
+        let mut open: Vec<WorkspaceRecord> = Vec::new();
         for r in &l.records {
             let rec = match serde_json::from_str::<Envelope>(&r.body) {
                 Ok(e) if e.v == FORMAT => e.rec,
@@ -212,17 +213,14 @@ impl ResumeFacts {
             };
             match &rec {
                 WorkspaceRecord::Opened { .. } => f.opened = Some(rec),
-                WorkspaceRecord::Intent { .. } => f.unfinished = Some(rec),
+                WorkspaceRecord::Intent { .. } => open.push(rec),
                 WorkspaceRecord::Done { set_hash, .. } => {
-                    if let Some(WorkspaceRecord::Intent { set_hash: s, .. }) = &f.unfinished
-                        && s == set_hash
-                    {
-                        f.unfinished = None;
-                    }
+                    open.retain(|i| !matches!(i, WorkspaceRecord::Intent { set_hash: s, .. } if s == set_hash));
                     f.done.push(rec);
                 }
             }
         }
+        f.unfinished = open.pop();
         f
     }
 }

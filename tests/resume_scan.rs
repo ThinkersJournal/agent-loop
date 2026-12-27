@@ -93,3 +93,42 @@ fn a_single_unfinished_set_is_seen() {
     eprintln!("CONTROL recovery={:?}", rep.recovery);
     assert_eq!(rep.recovery, Recovery::NotApplied);
 }
+
+#[test]
+fn two_unfinished_sets_are_settled_one_at_a_time_and_the_second_is_said_to_remain() {
+    let base = Tree::of(&[("a.rs", "1"), ("b.rs", "1")]);
+    let work_a = Tree::of(&[("a.rs", "2"), ("b.rs", "1")]);
+    let work_b = Tree::of(&[("a.rs", "1"), ("b.rs", "2")]);
+    let a = diff(&base.manifest(), &work_a.manifest()).hash();
+    let b = diff(&base.manifest(), &work_b.manifest()).hash();
+    let r = MemoryRecords::new(MemoryBlobs::new());
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Intent {
+            set_hash: a,
+            paths: vec!["a.rs".into()],
+        },
+    )
+    .unwrap();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Intent {
+            set_hash: b,
+            paths: vec!["b.rs".into()],
+        },
+    )
+    .unwrap();
+    // The later set is judged first (against its own working copy) and recorded; the earlier one is still open and is said so.
+    let rep = check_resume(&r, "s", &base.manifest(), &work_b.manifest(), &base).unwrap();
+    assert_eq!(rep.recovery, Recovery::NotApplied);
+    assert!(rep.facts.unfinished.is_some());
+    assert!(
+        rep.notes.iter().any(|n| n.contains("still unfinished")),
+        "{:?}",
+        rep.notes
+    );
+    // Then the earlier one.
+    let rep = check_resume(&r, "s", &base.manifest(), &work_a.manifest(), &base).unwrap();
+    assert_eq!(rep.recovery, Recovery::NotApplied);
+    assert!(rep.facts.unfinished.is_none());
+}

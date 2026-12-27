@@ -537,6 +537,12 @@ pub fn check_resume(
             facts.unknown
         ));
     }
+    if matches!(recovery, Recovery::Applied | Recovery::NotApplied) && facts.unfinished.is_some() {
+        notes.push(
+            "another interrupted write-back of a different set is still unfinished; check again"
+                .into(),
+        );
+    }
     match &recovery {
         Recovery::NothingPending => {}
         Recovery::Applied => notes.push(
