@@ -328,6 +328,19 @@ fn run_inner(
             ledger_error: None,
         };
     }
+    // Fail closed (`docs/SUBAGENTS.md` 3b): a recorded write-back does not send the same set twice in one record session, and it does
+    // not go on when its records cannot be trusted. This comes before the person is asked, and it writes no record: a `done` here
+    // would settle an unfinished intent that a person still has to check.
+    if let Some((records, session)) = rec
+        && let Some((why, outcome)) = repeat_refusal(records, session, &set_hash)
+    {
+        audit.put(line("writeback.refused", &set_hash, None, outcome.into()));
+        return Recorded {
+            outcome: WriteBack::Refused(why),
+            record_error: None,
+            ledger_error: None,
+        };
+    }
     let approved = match approver.ask(&set, &set_hash) {
         Decision::Deny => {
             audit.put(line("writeback.set", &set_hash, None, "denied".into()));
@@ -415,6 +428,45 @@ fn run_inner(
             }
         }
     }
+}
+
+/// Why a recorded write-back of `set_hash` must not go on, from the session's records: the message for the model and the word for
+/// the audit line. `None` when the records are readable, intact, and hold neither an applied nor an unfinished write-back of this set.
+pub(crate) fn repeat_refusal(
+    records: &dyn Records,
+    session: &str,
+    set_hash: &str,
+) -> Option<(&'static str, &'static str)> {
+    let facts = match records.resume_facts(session) {
+        Ok(facts) => facts,
+        Err(_) => {
+            return Some((
+                "the records could not be read; nothing was written",
+                "records-unreadable",
+            ));
+        }
+    };
+    if !facts.is_intact() {
+        return Some((
+            "the records are damaged; a person must check them before anything is written",
+            "records-damaged",
+        ));
+    }
+    let applied = facts.done.iter().any(|d| {
+        matches!(d, WorkspaceRecord::Done { set_hash: h, outcome, .. }
+            if h == set_hash && outcome.starts_with("applied"))
+    });
+    if applied {
+        return Some(("this set was already applied", "repeat-applied"));
+    }
+    let unfinished = matches!(&facts.unfinished, Some(WorkspaceRecord::Intent { set_hash: h, .. }) if h == set_hash);
+    if unfinished {
+        return Some((
+            "an earlier write-back of this set did not finish; a person must check the real tree",
+            "repeat-unfinished",
+        ));
+    }
+    None
 }
 
 /// What a resumed session found when it checked an unfinished write-back against the real tree.

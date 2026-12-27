@@ -227,6 +227,19 @@ fn run_staged_inner<L: Lines>(
             vec![],
         );
     }
+    // Fail closed (`docs/SUBAGENTS.md` 3b): the same set is not sent twice in one record session, and nothing is sent over records that
+    // cannot be trusted. Before the person is asked; no `done` is written, which would settle an unfinished intent.
+    if let Some((records, record_session)) = rec
+        && let Some((why, outcome)) =
+            crate::writeback::repeat_refusal(records, record_session, &set_hash)
+    {
+        audit.put(line("writeback.refused", &set_hash, None, outcome.into()));
+        return Recorded {
+            outcome: WriteBack::Refused(why),
+            record_error: None,
+            ledger_error: None,
+        };
+    }
     let approved = match approver.ask(&set, &set_hash) {
         Decision::Deny => {
             audit.put(line("writeback.set", &set_hash, None, "denied".into()));
