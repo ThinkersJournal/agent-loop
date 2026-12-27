@@ -22,9 +22,7 @@ Version 1 is synchronous: **spawn is the tool call and join is its outcome.** `S
 model name, a tool list or a limit, only a recipe name the host registered. `call` builds the child `Driver` from the recipe, opens it with
 `task`, drives it to the end and returns the outcome.
 
-Why not parallel in version 1: the driver runs the calls of one step in order, one `.await` at a time (`src/driver.rs`, the `CallTools`
-step). Two children in one step therefore run one after the other. A concurrent form (`agent_start` returns an id, `agent_wait` joins) needs the
-driver to run calls of a step concurrently, which is a separate change to the driver and a separate row (S4).
+Parallel children: the driver runs the calls of one step together when the host implements `ToolHost::call_shared` (`docs/CONCURRENT-CALLS.md`), and `SubAgentTool` does. Two `agent_run` calls in one step are in flight together; their events and recorded answers stay in call order (`tests/subagent_shared.rs`). Each child takes a slice of the parent's pool when it starts (`docs/SPENDPOOL-SLICES.md`), so together they cannot spend more than what the parent has left plus one call each. A child whose recipe sets no cap takes the whole remainder, so its sibling in the same step is declined: give recipes a `token_cap` when children should run side by side. `agent_start`/`agent_wait` (an id returned, a later join) is not built; no need for it is stated.
 
 A parent `ToolHost` that offers the model its own tools beside `agent_run` routes by tool name (a plain `ToolHost` of the host's that holds the
 `SubAgentTool` and its own tools; `docs` of `StagedWriteBackTool` shows the pattern).
@@ -160,4 +158,6 @@ Each behaviour sentence of the README's **Sub-agents** paragraph, with the test 
 | a declined child write-back is an error for the parent that carries the answer, with a counting ledger | `tests/subagent_decline.rs::a_declined_write_back_is_an_error_for_the_parent_that_still_carries_the_childs_answer`, `a_recipe_with_no_counter_reports_the_childs_answer_as_it_is` |
 | a recipe with an event sink sends its child's events wrapped as `Event::Child` | `tests/subagent_events.rs::a_childs_events_reach_the_sink_wrapped_with_its_session_id`, `with_no_sink_on_the_recipe_the_parents_stream_has_no_child_events` |
 | `AgentLedger` names the child's session on each audit line | `tests/ledger_agent.rs::the_agent_ledger_stamps_every_line_with_its_agent_and_passes_the_rest_through` |
+| two `agent_run` calls in one step run together, each over its own slice of what the parent has left | `tests/subagent_shared.rs::two_sub_agent_calls_in_one_step_are_in_flight_together`, `the_second_child_is_cut_to_what_the_first_left_even_when_its_recipe_allows_more` |
+| a recipe with no `token_cap` takes the whole remainder and its sibling in the same step is declined | `tests/subagent_shared.rs::a_child_with_no_cap_of_its_own_takes_the_whole_remainder_and_its_sibling_is_declined` |
 

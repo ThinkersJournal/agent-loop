@@ -360,3 +360,38 @@ Run with `cargo test --locked --all-features --test journal`; anchor count 1, re
 |---|---|
 | remove the `self.snapshot(run)?` that follows `run.answer(..)` | **survived** (5 passed): the next model call's save also holds the answer, so the crash on save 4 still finds it saved. An equivalent mutant for this test, not a catch. |
 | move that `self.snapshot(run)?` to before `run.answer(..)` | the named test FAILED (the saved run lacks the answer, so the second life ran the tool again); the other 4 passed |
+
+## `ToolHost::call_shared` in `src/driver.rs` (2026-12-26, hand-made mutants at `ee5e881`)
+
+Run with `cargo test --locked --all-features --test concurrent_calls`; each anchor count 1, `git diff --numstat` 1 line, restore diff empty. Control: the unmutated tree passes all 4 tests. Hand-picked, not a cargo-mutants run.
+
+| Mutant | Tests that failed |
+|---|---|
+| the shared futures are awaited one after another instead of joined | `two_calls_in_one_step_overlap`, `answers_and_events_are_in_call_order_whichever_finishes_first` (both hit the 5 s timeout) |
+| the outcomes are paired with the calls in reverse | `answers_and_events_are_in_call_order_whichever_finishes_first` |
+| a denied call is also started | `a_hook_deny_on_one_call_does_not_stop_the_other` |
+| the probe says the host does not share | `two_calls_in_one_step_overlap`, `a_hook_deny_on_one_call_does_not_stop_the_other`, `answers_and_events_are_in_call_order_whichever_finishes_first` |
+
+Not covered by a test: the fall-back when the host returns a shared future for the first call and `None` for a later one (the allowed calls then run one at a time through `call`).
+
+## `SpendPool::reserve` and `Slice` in `src/budget.rs` and `src/subagent.rs` (2026-12-26, hand-made mutants at `2e8a3f9`)
+
+Run with `cargo test --locked --all-features --test spend_slices`; each anchor count 1, 1-line diff, restore diff empty. Control: the unmutated tree passes all 8 tests. Hand-picked, not a cargo-mutants run.
+
+| Mutant | Tests that failed |
+|---|---|
+| a slice is never held (`reserved` is not raised) | `a_sibling_sees_only_what_is_left_of_the_first_slice`, `settle_adds_what_was_spent_and_returns_the_unused_part_in_one_step`, `two_children_together_spend_at_most_the_parent_remainder_and_one_call` |
+| `settle` does not release the slice | `settle_adds_what_was_spent_and_returns_the_unused_part_in_one_step`, `children_one_after_the_other_see_the_same_remainder_as_before_slices` |
+| a dropped slice charges nothing | `a_slice_dropped_without_settle_is_charged_whole`, `a_slice_is_the_smaller_of_the_recipe_cap_and_what_is_left` |
+| the child's cap ignores its slice (`cap = token_cap`) | `two_children_in_order_stay_within_the_remainder_and_one_call` only: the concurrent test still passes, because the second child is refused by the reservation alone |
+| a slice that holds nothing is charged zero on drop (a bug this branch had and the pool test caught) | `a_pool_with_no_cap_holds_nothing_and_limits_nothing` |
+
+## `SubAgentTool::call_shared` in `src/subagent.rs` (2026-12-26, hand-made mutants on `sub-shared`)
+
+Run with `cargo test --locked --all-features --test subagent_shared`; each anchor count 1; the unmutated control (a no-op replacement) passes all 7 tests. Hand-picked, not a cargo-mutants run.
+
+| Mutant | Tests that failed |
+|---|---|
+| `call_shared` never returns `Some` | `two_sub_agent_calls_in_one_step_are_in_flight_together`, `only_agent_run_is_shared_any_other_name_is_left_to_call`, `a_child_with_no_cap_of_its_own_takes_the_whole_remainder_and_its_sibling_is_declined` |
+| `call_shared` returns `Some` for any tool name | `only_agent_run_is_shared_any_other_name_is_left_to_call` only |
+| the child's cap ignores its slice (`cap = token_cap`) | first run: **survived** (every recipe cap equalled its slice). After adding `the_second_child_is_cut_to_what_the_first_left_even_when_its_recipe_allows_more` (recipe caps 80 against a remainder of 100): fails that test only |
