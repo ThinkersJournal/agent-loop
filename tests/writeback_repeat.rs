@@ -203,3 +203,44 @@ fn a_set_the_person_denied_can_be_proposed_again() {
     assert!(matches!(second, WriteBack::Applied { .. }), "{second:?}");
     assert_eq!(after, work);
 }
+
+#[test]
+fn an_unfinished_intent_is_still_remembered_after_another_set_was_written_and_finished() {
+    let (base, work) = trees();
+    let r = records();
+    let set_hash = diff(&base.manifest(), &work.manifest()).hash();
+    // The set under test started and never finished; then a different set started and finished.
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Intent {
+            set_hash: set_hash.clone(),
+            paths: vec!["a.rs".into(), "b.rs".into()],
+        },
+    )
+    .unwrap();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Intent {
+            set_hash: "another-set".into(),
+            paths: vec!["c.rs".into()],
+        },
+    )
+    .unwrap();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Done {
+            set_hash: "another-set".into(),
+            outcome: "denied".into(),
+            approved: vec![],
+        },
+    )
+    .unwrap();
+    let (out, after) = attempt(&r, &base, &work, &mut NeverAsked);
+    assert_eq!(
+        out,
+        WriteBack::Refused(
+            "an earlier write-back of this set did not finish; a person must check the real tree"
+        )
+    );
+    assert_eq!(after, base);
+}

@@ -196,6 +196,23 @@ impl ResumeFacts {
         self.torn.is_empty() && self.gaps.is_empty() && self.unknown.is_empty()
     }
 
+    /// The set hash of every `writeback.intent` with no later `writeback.done` for the same set, not only the last
+    /// ([`ResumeFacts::unfinished`] keeps one).
+    pub(crate) fn unfinished_hashes(l: &Listing) -> Vec<String> {
+        let mut open: Vec<String> = Vec::new();
+        for r in &l.records {
+            match serde_json::from_str::<Envelope>(&r.body) {
+                Ok(e) if e.v == FORMAT => match e.rec {
+                    WorkspaceRecord::Intent { set_hash, .. } => open.push(set_hash),
+                    WorkspaceRecord::Done { set_hash, .. } => open.retain(|h| *h != set_hash),
+                    WorkspaceRecord::Opened { .. } => {}
+                },
+                _ => {}
+            }
+        }
+        open
+    }
+
     pub fn fold(l: &Listing) -> Self {
         let mut f = ResumeFacts {
             torn: l.torn.clone(),

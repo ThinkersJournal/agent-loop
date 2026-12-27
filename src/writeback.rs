@@ -437,8 +437,8 @@ pub(crate) fn repeat_refusal(
     session: &str,
     set_hash: &str,
 ) -> Option<(&'static str, &'static str)> {
-    let facts = match records.resume_facts(session) {
-        Ok(facts) => facts,
+    let listing = match records.list(session) {
+        Ok(listing) => listing,
         Err(_) => {
             return Some((
                 "the records could not be read; nothing was written",
@@ -446,6 +446,7 @@ pub(crate) fn repeat_refusal(
             ));
         }
     };
+    let facts = crate::records::ResumeFacts::fold(&listing);
     if !facts.is_intact() {
         return Some((
             "the records are damaged; a person must check them before anything is written",
@@ -459,7 +460,9 @@ pub(crate) fn repeat_refusal(
     if applied {
         return Some(("this set was already applied", "repeat-applied"));
     }
-    let unfinished = matches!(&facts.unfinished, Some(WorkspaceRecord::Intent { set_hash: h, .. }) if h == set_hash);
+    let unfinished = crate::records::ResumeFacts::unfinished_hashes(&listing)
+        .iter()
+        .any(|h| h == set_hash);
     if unfinished {
         return Some((
             "an earlier write-back of this set did not finish; a person must check the real tree",

@@ -146,3 +146,41 @@ fn damaged_records_refuse_and_apply_is_not_sent() {
     );
     assert_eq!(sent, 0);
 }
+
+#[test]
+fn an_unfinished_intent_is_still_remembered_after_another_set_was_written_and_finished() {
+    let r = records();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Intent {
+            set_hash: set_hash(),
+            paths: vec!["src/new.rs".into()],
+        },
+    )
+    .unwrap();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Intent {
+            set_hash: "another-set".into(),
+            paths: vec!["other.rs".into()],
+        },
+    )
+    .unwrap();
+    r.append_record(
+        "s",
+        &WorkspaceRecord::Done {
+            set_hash: "another-set".into(),
+            outcome: "denied".into(),
+            approved: vec![],
+        },
+    )
+    .unwrap();
+    let (out, sent) = attempt(&r, &mut NeverAsked);
+    assert_eq!(
+        out,
+        WriteBack::Refused(
+            "an earlier write-back of this set did not finish; a person must check the real tree"
+        )
+    );
+    assert_eq!(sent, 0);
+}
